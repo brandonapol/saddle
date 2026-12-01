@@ -137,7 +137,7 @@ attempts   id, task, provider, model, argv, resume_argv, pid, started,
 inbox      id, to_task, from, kind, body, created, delivered_attempt
 questions  id, task, body, options (json), asked, answer, answered_by
 tickets    forge_id, title, body, approved_by, difficulty, touches,
-           after, needs, state, synced
+           after, needs, state, reason, synced
 prs        task, number, head_sha, state, checks, mergeable, review,
            observed            -- display cache; decisions re-read the forge
 settings   key, value, updated, updated_by    -- autopilot, automerge, …
@@ -273,6 +273,25 @@ opens, or labels, is never read into a prompt. The orchestrator's `spawn`
 with a prompt the owner typed in chat is approved by that. Tickets carry
 `Difficulty`, `Touches` (path globs; `Claims` is read as an alias), `After`
 and `Needs`.
+
+`tickets.Sync` applies the rule on every pass, to every open issue that
+carries the label, and writes the `tickets` table:
+
+- The label's **last adder** must have write access. If not, or if the
+  lookup fails, the ticket is `unapproved` and its row holds no title and no
+  body. Removing the label and adding it again is a new approval, by whoever
+  added it.
+- The stored text is the text someone with write access left. The forge says
+  who edited a body last, not when, so a body last edited by someone without
+  write access is not approved the first time saddle sees it; after
+  approval, such an edit is ignored and the approved text stays. In both
+  cases someone with write access approves the new text by editing it.
+- Only an `open` ticket's title and body go into a prompt. Comments are
+  never read.
+- A ticket whose task merged is `done` and its issue is closed. One whose
+  task ended closed is offered again after a backoff, twice, then labelled
+  `needs-human` with one comment; removing that label starts the count
+  again. `After` an issue with no task waits for that issue to close.
 
 ### Scheduling
 

@@ -8,7 +8,11 @@ One meaning per word. This is the v2 vocabulary ([ARCHITECTURE.md](ARCHITECTURE.
 
 - **ticket**: a unit of approved work, usually a GitHub issue carrying the
   approval label, applied by someone with write access. Not "issue" (any
-  issue) and not "task".
+  issue) and not "task". A ticket is `open` (approved), `unapproved` (it
+  carries the label, but not from someone with write access; none of its
+  text is stored), `needs-human` (its tasks ended closed three times) or
+  `done` (its task merged or its issue closed).
+- **offer**: list a ticket as ready to be made a task.
 - **task**: saddle's record of doing one ticket, or one prompt the owner
   typed. It has one worktree, one branch and at most one PR for life, and
   one stored state. Identified by its id (`t14`), never by a commit.
