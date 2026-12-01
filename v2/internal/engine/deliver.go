@@ -33,8 +33,8 @@ func (e *Engine) observeInbox(o *core.Observation, snap store.Snapshot) {
 	for _, q := range snap.Questions {
 		o.Questions = append(o.Questions, core.ObservedQuestion{ID: q.ID, Task: q.Task, Asked: q.Asked, Body: q.Body})
 	}
-	n := e.o.Config.Notify
-	o.EscalateAfter, o.Notify = e.o.Config.Questions.EscalateAfter.Milliseconds(), n.Desktop || n.Webhook != ""
+	n := e.cfg().Notify
+	o.EscalateAfter, o.Notify = e.cfg().Questions.EscalateAfter.Milliseconds(), n.Desktop || n.Webhook != ""
 	o.Notified = map[string]bool{}
 	for _, key := range strings.Fields(snap.Settings[notified].Value) {
 		o.Notified[key] = true
@@ -130,10 +130,10 @@ func (e *Engine) notifyOwner(ctx context.Context, _ core.Action) error {
 // send tells the owner one thing, each way [notify] names.
 func (e *Engine) send(ctx context.Context, text string) error {
 	var errs []error
-	if n := e.o.Config.Notify; n.Desktop {
+	if n := e.cfg().Notify; n.Desktop {
 		errs = append(errs, e.o.desktop(ctx, text))
 	}
-	if url := e.o.Config.Notify.Webhook; url != "" {
+	if url := e.cfg().Notify.Webhook; url != "" {
 		body, _ := json.Marshal(map[string]string{"text": text})
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
 		if err == nil {

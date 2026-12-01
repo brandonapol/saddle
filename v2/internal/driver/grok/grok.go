@@ -111,6 +111,17 @@ func (d Driver) cmd(t driver.Turn, session string) driver.Cmd {
 // agentDefinition is a grok agent definition: YAML front matter and an empty
 // body. JSON is YAML, so the server is written as JSON and needs no quoting
 // rules of its own.
+// Permit spells the roles as claude does: grok takes the same rules. Not
+// yet checked on a real turn (#1000).
+func (Driver) Permit(role, _ string) (allow, deny, args []string) {
+	if role == "orchestrator" {
+		return []string{"Bash(git status:*)", "Bash(git log:*)", "Bash(git diff:*)", "Bash(git show:*)",
+			"Bash(gh pr view:*)", "Bash(gh pr list:*)", "Bash(gh issue view:*)"}, []string{"Edit", "Write"}, nil
+	}
+	return []string{"Bash"}, []string{"Bash(git push:*)", "Bash(gh pr create:*)", "Bash(gh pr merge:*)"},
+		[]string{"--permission-mode", "acceptEdits"}
+}
+
 func agentDefinition(m driver.MCP) []byte {
 	server := map[string]any{"command": m.Command[0], "args": m.Command[1:]}
 	if len(m.Env) > 0 {

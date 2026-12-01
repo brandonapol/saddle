@@ -8,6 +8,7 @@ import (
 	"io"
 	"maps"
 	"os"
+	"path/filepath"
 	"strconv"
 	"sync"
 	"syscall"
@@ -29,9 +30,10 @@ type Options struct {
 	Repo     git.Repo    // where worktrees are made
 	Forge    forge.Forge // nil: there is no forge to observe, and nothing is published
 
-	// Config is config.toml as it was when the engine started. The engine
-	// reads [limits], [forge] interval, [turn], [route], [providers], [repo]
-	// and [merge] method and fix_attempts.
+	// Config is config.toml as it was when the engine started; the engine
+	// reads the file again whenever its mtime changes. It reads [limits],
+	// [forge] interval, [turn], [route], [providers], [repo] and [merge]
+	// method and fix_attempts, and what Repo takes from it.
 	Config config.Config
 	// CheckSlots is the directory of the machine's check slots; "" is
 	// saddle/checks under the user's state directory.
@@ -71,12 +73,13 @@ type Engine struct {
 	config string        // Observation.Config
 	wake   chan struct{} // an action finished
 	wg     sync.WaitGroup
-	beatAt int64 // when the heartbeat was last written; only the loop touches it
+	beatAt int64     // when the heartbeat was last written; only the loop touches it
+	cfgAt  time.Time // config.toml's mtime when it was last read; only the loop touches it
 
 	logMu   sync.Mutex     // held to probe, start or close a turn: each takes the attempt log's lock
 	spawned map[int64]bool // attempts this engine has started a wrapper for
 
-	mu        sync.Mutex
+	mu        sync.Mutex      // also guards o.Config and o.Repo, which reload replaces
 	busy      map[string]bool // lanes with an action in flight: one per task
 	prs       []core.ObservedPR
 	forgeAt   int64 // when the forge was last read, Unix milliseconds
@@ -174,6 +177,49 @@ func acquire(ctx context.Context, stateDir string, wait time.Duration) (*os.File
 	}
 }
 
+func (e *Engine) cfg() config.Config {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.o.Config
+}
+
+func (e *Engine) repo() git.Repo {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.o.Repo
+}
+
+// reload reads config.toml again when its mtime is not the one last seen.
+// A file that does not load keeps the last good config, and why is the
+// config_error setting, which status shows. An engine that was started
+// with no file keeps the config it was given until there is one.
+func (e *Engine) reload(ctx context.Context) error {
+	var at time.Time
+	if info, err := os.Stat(filepath.Join(e.o.StateDir, "config.toml")); err == nil {
+		at = info.ModTime()
+	}
+	if at.Equal(e.cfgAt) {
+		return nil
+	}
+	cfg, err := config.Load(e.o.StateDir)
+	problem := ""
+	if err != nil {
+		problem = err.Error()
+	} else {
+		e.mu.Lock()
+		e.o.Config = cfg
+		e.o.Repo.Base, e.o.Repo.Setup, e.o.Repo.Include, e.o.Repo.Regenerate = cfg.Repo.Base, cfg.Worktree.Setup, cfg.Worktree.Include, cfg.Merge.Regenerate
+		e.config = fmt.Sprint(e.o.Build, cfg, e.o.Repo)
+		e.mu.Unlock()
+	}
+	e.logf("config.toml read again: %s", cmp.Or(problem, "loaded"))
+	if err := e.s.Tx(ctx, func(x *store.Tx) error { return x.Set(store.ConfigError, problem, "engine") }); err != nil {
+		return err // cfgAt is as it was: the next tick reads the file again
+	}
+	e.cfgAt = at
+	return nil
+}
+
 func (e *Engine) logf(format string, args ...any) {
 	if e.o.Log != nil {
 		fmt.Fprintf(e.o.Log, format+"\n", args...)
@@ -184,6 +230,10 @@ func (e *Engine) logf(format string, args ...any) {
 // nothing wakes the engine sooner, and whether it was asked to stop.
 func (e *Engine) tick(ctx context.Context) (next time.Time, stop bool, err error) {
 	began := e.o.Clock.Now()
+	if err := e.reload(ctx); err != nil {
+		return began.Add(alivePoll), false, err
+	}
+	cfg := e.cfg()
 	// The tasks with an action in flight before the world is read. They get
 	// no action this tick, even if theirs has finished by the time the plan
 	// is made: what was observed of them may be from before its last write.
@@ -206,7 +256,7 @@ func (e *Engine) tick(ctx context.Context) (next time.Time, stop bool, err error
 	for _, r := range snap.Retries {
 		failed[r.Key] = true
 	}
-	wait := e.o.Config.Forge.Interval
+	wait := cfg.Forge.Interval
 	if len(obs.Attempts) > 0 {
 		wait = min(wait, alivePoll)
 	}
@@ -224,7 +274,7 @@ func (e *Engine) tick(ctx context.Context) (next time.Time, stop bool, err error
 	}
 	// What the tick itself writes: retries nothing plans any more go, and
 	// the heartbeat is written when the tick did something or it is old.
-	beat := launched > 0 || obs.Now-e.beatAt >= e.o.Config.Forge.Interval.Milliseconds()
+	beat := launched > 0 || obs.Now-e.beatAt >= cfg.Forge.Interval.Milliseconds()
 	next = began.Add(wait)
 	if len(failed) == 0 && !beat {
 		return next, false, nil
@@ -247,7 +297,7 @@ func (e *Engine) tick(ctx context.Context) (next time.Time, stop bool, err error
 // observe turns one snapshot, the wrappers' locks and the last forge read
 // into what Plan decides from.
 func (e *Engine) observe(snap store.Snapshot, now int64) core.Observation {
-	o := core.Observation{Now: now, Slots: e.o.Config.Limits.Workers, Config: e.config, Routes: e.routes(),
+	o := core.Observation{Now: now, Slots: e.cfg().Limits.Workers, Config: e.config, Routes: e.routes(),
 		Providers: e.providers(snap), OutTold: snap.Settings[store.ProvidersOut].Value}
 	if n, err := strconv.Atoi(snap.Settings[store.Workers].Value); err == nil && n > 0 {
 		o.Slots = n

@@ -481,14 +481,49 @@ func TestAliveEndsAnAttemptWhoseWrapperNeverStarted(t *testing.T) {
 }
 
 // spawn starts the built saddle2 on the world's attempt, as the engine will.
-func (w *world) spawn() int {
+func (w *world) spawn(flags ...string) int {
 	w.t.Helper()
 	w.t.Setenv(fake.BinEnv, fakeBin)
-	pid, err := Spawn(saddleBin, w.state, w.task, w.attempt)
+	pid, err := Spawn(saddleBin, w.state, w.task, w.attempt, flags...)
 	if err != nil {
 		w.t.Fatal(err)
 	}
 	return pid
+}
+
+// What the engine decided for a turn reaches the CLI: the wrapper's -arg,
+// -allow and -deny flags become the driver's Args, Allow and Deny, and the
+// fake CLI's recorded argv carries a worker's deny list.
+func TestTheWrappersFlagsReachTheCLI(t *testing.T) {
+	w := newWorld(t, "fake", fake.Unfinished())
+	d, _ := driver.ByName("fake")
+	allow, deny, _ := d.Permit("worker", "")
+	flags := []string{"-arg=--strict", "-arg=--add-dir", "-arg=/repo/.git", "-idle=30m"}
+	for _, rule := range allow {
+		flags = append(flags, "-allow="+rule)
+	}
+	for _, rule := range deny {
+		flags = append(flags, "-deny="+rule)
+	}
+	w.spawn(flags...)
+	eventually(t, "the attempt has ended", func() bool { att, _ := w.read(); return att.Ended != 0 })
+	att := w.wantEnd(driver.OK, "", core.Working, "unfinished")
+	want := []string{"--allow", "edit", "--allow", "run", "--deny", "push", "--strict", "--add-dir", "/repo/.git"}
+	if len(att.Argv) < len(want) || !slices.Equal(att.Argv[len(att.Argv)-len(want):], want) {
+		t.Errorf("the CLI's argv = %q, want it to end with %q", att.Argv, want)
+	}
+	if !slices.Contains(att.ResumeArgv, "push") {
+		t.Errorf("the argv that resumes the session lost the deny list: %q", att.ResumeArgv)
+	}
+
+	// The same through Run's options, with no binary between.
+	w = newWorld(t, "fake", fake.Unfinished())
+	if err := Run(context.Background(), w.s, w.attempt, Options{StateDir: w.state, Deny: []string{"push"}}); err != nil {
+		t.Fatal(err)
+	}
+	if att, _ := w.read(); !slices.Equal(att.Argv[len(att.Argv)-2:], []string{"--deny", "push"}) {
+		t.Errorf("Options.Deny did not reach the CLI: %q", att.Argv)
+	}
 }
 
 func TestSIGTERMInterruptsTheTurn(t *testing.T) {

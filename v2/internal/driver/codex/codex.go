@@ -11,6 +11,7 @@ import (
 	"errors"
 	"os/exec"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -73,7 +74,10 @@ func (d Driver) Resume(t driver.Turn, session string) driver.Cmd { return d.cmd(
 // Codex has no allow and deny lists, so Turn.Allow and Turn.Deny are not
 // used: the sandbox is what holds an unattended turn.
 func (d Driver) cmd(t driver.Turn, sub ...string) driver.Cmd {
-	argv := []string{d.bin(), "exec", "--json", "--sandbox", "workspace-write"}
+	argv := []string{d.bin(), "exec", "--json"}
+	if !slices.Contains(t.Args, "--sandbox") {
+		argv = append(argv, "--sandbox", "workspace-write")
+	}
 	if t.Model != "" {
 		argv = append(argv, "--model", t.Model)
 	}
@@ -101,6 +105,21 @@ func (d Driver) cmd(t driver.Turn, sub ...string) driver.Cmd {
 
 // toml writes a string or a list of strings as a TOML value. A JSON string
 // is a TOML basic string, and a JSON array of them a TOML array.
+// Permit: codex has no allow or deny list; its sandbox is the permission.
+// workspace-write, the default here, lets a worker write only under its
+// worktree and gitDir (without which it cannot commit in a worktree) and
+// gives it no network, so a push or a gh call fails. The orchestrator gets
+// read-only, which has no network either: it reads git, not gh.
+func (Driver) Permit(role, gitDir string) (allow, deny, args []string) {
+	if role == "orchestrator" {
+		return nil, nil, []string{"--sandbox", "read-only"}
+	}
+	if gitDir != "" {
+		args = []string{"--add-dir", gitDir}
+	}
+	return nil, nil, args
+}
+
 func toml(v any) string {
 	data, _ := json.Marshal(v)
 	return string(data)

@@ -66,7 +66,7 @@ escalate_after = "10m"                 # a worker's question the orchestrator ha
 window = "5h"                          # the length of the provider's quota period
 #budget = 50.0                         # dollars of usage one quota period allows
 #capabilities = ["images"]             # what a ticket's Needs is matched against
-#args = ["--verbose"]                  # extra arguments for the provider's CLI
+#args = ["--verbose"]                  # extra arguments for the CLI, last; claude's default is ["--strict-mcp-config"]
 verified = true                        # false = not yet proven to work here; grok is false until #1000
 
 [providers.claude.price]               # dollars per million tokens, for a CLI that reports no cost

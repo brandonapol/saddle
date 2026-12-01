@@ -22,6 +22,13 @@ type Driver interface {
 	Start(t Turn) Cmd
 	// Resume is the command for a later turn of the session with this id.
 	Resume(t Turn, session string) Cmd
+	// Permit is how this CLI is told what a role may do, as the Allow, Deny
+	// and Args of a turn. A worker may edit files and run commands inside its
+	// worktree, and may not push or open or merge a PR. The orchestrator
+	// (role "orchestrator") may read with git and gh, and may not edit.
+	// gitDir is the repo's git common directory, where a worktree's commits
+	// are written.
+	Permit(role, gitDir string) (allow, deny, args []string)
 	// Parse reads one line of the CLI's output. A line it does not know gives
 	// no events. It never fails and never panics.
 	Parse(line []byte) []Event

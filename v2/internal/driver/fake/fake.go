@@ -162,6 +162,14 @@ func (d Driver) Probe(context.Context) (driver.Info, error) {
 	return driver.Info{Installed: true, SignedIn: true, Version: "fake"}, nil
 }
 
+// Permit denies a worker "push" and allows the orchestrator "read".
+func (Driver) Permit(role, _ string) (allow, deny, args []string) {
+	if role == "orchestrator" {
+		return []string{"read"}, []string{"edit"}, nil
+	}
+	return []string{"edit", "run"}, []string{"push"}, nil
+}
+
 // Start plays the script from the start.
 func (d Driver) Start(t driver.Turn) driver.Cmd { return d.cmd(t, "") }
 
@@ -181,6 +189,12 @@ func (d Driver) cmd(t driver.Turn, session string) driver.Cmd {
 	}
 	if session != "" {
 		argv = append(argv, "--resume", session)
+	}
+	for _, rule := range t.Allow {
+		argv = append(argv, "--allow", rule)
+	}
+	for _, rule := range t.Deny {
+		argv = append(argv, "--deny", rule)
 	}
 	c := driver.Cmd{
 		Argv:  append(argv, t.Args...),

@@ -21,8 +21,9 @@ func load(t *testing.T, text string) (Config, error) {
 
 func defaults() Config {
 	provider := Provider{Window: 5 * time.Hour, Verified: true}
-	grok := provider
+	grok, claude := provider, provider
 	grok.Verified = false
+	claude.Args = []string{"--strict-mcp-config"}
 	return Config{
 		Repo:      Repo{Base: "main"},
 		Limits:    Limits{Workers: 4, Checks: 1},
@@ -32,7 +33,7 @@ func defaults() Config {
 		Tickets:   Tickets{Label: "saddle:ready"},
 		Infinite:  Infinite{Every: 15 * time.Minute},
 		Questions: Questions{EscalateAfter: 10 * time.Minute},
-		Providers: map[string]Provider{"claude": provider, "codex": provider, "grok": grok},
+		Providers: map[string]Provider{"claude": claude, "codex": provider, "grok": grok},
 	}
 }
 
@@ -228,5 +229,21 @@ func TestLoadReadsNothingFromTheEnvironmentAndWritesNothing(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
 		t.Errorf("Load created %v in the state directory", entries)
+	}
+}
+
+// claude's default argument keeps the owner's own MCP servers out of
+// saddle's turns; setting args, even to nothing, replaces it.
+func TestClaudeArgsReplaceTheDefault(t *testing.T) {
+	for text, want := range map[string][]string{
+		"":                                  {"--strict-mcp-config"},
+		"[providers.claude]\nargs = []":     {},
+		"[providers.claude]\nargs = ['-x']": {"-x"},
+		"[providers.claude]\nwindow = '1h'": {"--strict-mcp-config"},
+	} {
+		c, err := parse(text)
+		if got := c.Providers["claude"].Args; err != nil || !reflect.DeepEqual(append([]string{}, got...), want) {
+			t.Errorf("%q: claude args = %q, %v; want %q", text, got, err, want)
+		}
 	}
 }

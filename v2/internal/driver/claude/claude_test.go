@@ -290,3 +290,36 @@ func TestCanary(t *testing.T) {
 		t.Fatalf("the resumed turn: outcome %+v, session %q (want %q), events %+v", got, resumed, session, all)
 	}
 }
+
+// A worker's turn and the orchestrator's, as Permit and the config's default
+// argument spell them. Checked on a real turn by turn.TestRealWorkerTurn.
+func TestPermit(t *testing.T) {
+	for role, want := range map[string][]string{
+		"worker": {"claude", "-p", "--output-format", "stream-json", "--verbose",
+			"--permission-mode", "acceptEdits", "--strict-mcp-config", "--allowedTools", "Bash",
+			"--disallowedTools", "Bash(git push:*)", "Bash(gh pr create:*)", "Bash(gh pr merge:*)"},
+		"orchestrator": {"claude", "-p", "--output-format", "stream-json", "--verbose", "--strict-mcp-config",
+			"--allowedTools", "Bash(git status:*)", "Bash(git log:*)", "Bash(git diff:*)", "Bash(git show:*)",
+			"Bash(gh pr view:*)", "Bash(gh pr list:*)", "Bash(gh pr checks:*)", "Bash(gh pr diff:*)",
+			"Bash(gh issue view:*)", "Bash(gh issue list:*)", "Bash(gh run view:*)", "Bash(gh run list:*)",
+			"--disallowedTools", "Edit", "Write", "NotebookEdit"},
+	} {
+		allow, deny, args := Driver{}.Permit(role, "/repo/.git")
+		got := Driver{}.Start(driver.Turn{Allow: allow, Deny: deny, Args: append(args, "--strict-mcp-config")}).Argv
+		if !slices.Equal(got, want) {
+			t.Errorf("%s:\n got %q\nwant %q", role, got, want)
+		}
+	}
+}
+
+// A turn that ran on extra usage is not a quota error: the five-hour limit
+// was "rejected", and the turn was paid for another way and ended well.
+func TestALimitCoveredByExtraUsageIsNotAQuotaError(t *testing.T) {
+	const line = `{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":1796140800,"rateLimitType":"five_hour","overageStatus":"allowed","isUsingOverage":true}}`
+	if got := (Driver{}).Parse([]byte(line)); got != nil {
+		t.Errorf("a limit covered by extra usage gave %+v, want nothing", got)
+	}
+	if got := (Driver{}).Parse([]byte(strings.Replace(line, "true", "false", 1))); len(got) != 1 || got[0].Err != driver.ErrQuota {
+		t.Errorf("a limit with no extra usage gave %+v, want a quota error", got)
+	}
+}
