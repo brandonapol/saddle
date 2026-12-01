@@ -33,6 +33,7 @@ type Task struct {
 	FixAttempts int
 	Held        bool
 	Created     int64
+	Difficulty  string // hard, standard or mechanical, for routing; "" when nobody said
 }
 
 // Name is how a task is shown: t14.
@@ -134,14 +135,14 @@ func fromJSON[T any](s string, what string) ([]T, error) {
 }
 
 const taskCols = `id, ticket, title, prompt, role, state, reason, since, provider, model,
-  session, branch, worktree, pr, touches, after, fix_attempts, held, created`
+  session, branch, worktree, pr, touches, after, fix_attempts, held, created, difficulty`
 
 func scanTask(r scanner) (Task, error) {
 	var t Task
 	var touches, after string
 	err := r.Scan(&t.ID, &t.Ticket, &t.Title, &t.Prompt, &t.Role, &t.State, &t.Reason, &t.Since,
 		&t.Provider, &t.Model, &t.Session, &t.Branch, &t.Worktree, &t.PR, &touches, &after,
-		&t.FixAttempts, &t.Held, &t.Created)
+		&t.FixAttempts, &t.Held, &t.Created, &t.Difficulty)
 	if err != nil {
 		return t, err
 	}
@@ -182,11 +183,11 @@ func (t *Tx) CreateTask(task Task) (Task, error) {
 	task.FixAttempts, task.Held, task.PR = 0, false, 0
 	task.Since, task.Created = t.now, t.now
 	res, err := t.tx.Exec(`INSERT INTO tasks(ticket, title, prompt, role, state, reason, since, provider, model,
-		session, branch, worktree, pr, touches, after, fix_attempts, held, created)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		session, branch, worktree, pr, touches, after, fix_attempts, held, created, difficulty)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		task.Ticket, task.Title, task.Prompt, task.Role, task.State, task.Reason, task.Since, task.Provider,
 		task.Model, task.Session, task.Branch, task.Worktree, task.PR, toJSON(task.Touches), toJSON(task.After),
-		task.FixAttempts, task.Held, task.Created)
+		task.FixAttempts, task.Held, task.Created, task.Difficulty)
 	if err != nil {
 		return task, err
 	}
