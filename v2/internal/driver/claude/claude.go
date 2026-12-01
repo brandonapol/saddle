@@ -112,6 +112,27 @@ func (d Driver) cmd(t driver.Turn, session string) driver.Cmd {
 }
 
 // mcpConfig is the file --mcp-config reads: one stdio server.
+// noPush is what no worker may run, whatever else it is allowed.
+var noPush = []string{"Bash(git push:*)", "Bash(gh pr create:*)", "Bash(gh pr merge:*)"}
+
+// readOnly is the git and gh an orchestrator may run. With no permission
+// mode, anything else that would ask is refused: -p has nobody to ask.
+var readOnly = []string{
+	"Bash(git status:*)", "Bash(git log:*)", "Bash(git diff:*)", "Bash(git show:*)",
+	"Bash(gh pr view:*)", "Bash(gh pr list:*)", "Bash(gh pr checks:*)", "Bash(gh pr diff:*)",
+	"Bash(gh issue view:*)", "Bash(gh issue list:*)", "Bash(gh run view:*)", "Bash(gh run list:*)",
+}
+
+// Permit: acceptEdits lets a worker edit inside its working directory only,
+// and Bash is allowed whole, less noPush. Claude does not confine Bash to
+// the worktree: only the deny rules stand between a worker and a push.
+func (Driver) Permit(role, _ string) (allow, deny, args []string) {
+	if role == "orchestrator" {
+		return readOnly, []string{"Edit", "Write", "NotebookEdit"}, nil
+	}
+	return []string{"Bash"}, noPush, []string{"--permission-mode", "acceptEdits"}
+}
+
 func mcpConfig(m driver.MCP) []byte {
 	type server struct {
 		Command string            `json:"command"`
@@ -144,6 +165,7 @@ type line struct {
 		Status   string `json:"status"`
 		ResetsAt int64  `json:"resetsAt"`
 		Type     string `json:"rateLimitType"`
+		Overage  bool   `json:"isUsingOverage"` // the turn runs on extra usage instead
 	} `json:"rate_limit_info"`
 	// The result line.
 	IsError   bool            `json:"is_error"`
@@ -175,7 +197,7 @@ func (Driver) Parse(raw []byte) []driver.Event {
 	case "assistant":
 		return l.said()
 	case "rate_limit_event":
-		if l.RateLimit.Status == "rejected" {
+		if l.RateLimit.Status == "rejected" && !l.RateLimit.Overage {
 			text := strings.TrimSpace(l.RateLimit.Type + " limit reached")
 			return []driver.Event{{Kind: driver.Error, Err: driver.ErrQuota, Reset: l.RateLimit.ResetsAt, Text: text}}
 		}

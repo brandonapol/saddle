@@ -43,7 +43,7 @@ func prints(text func(*Env) string) func(*Env) error {
 
 // runEngine is `saddle2 engine`: it makes sure this repo's engine is
 // running, detached. With --foreground it is the engine, and says what it
-// does on stderr. It reads config.toml once, when it starts.
+// does on stderr. It reads config.toml when it starts and whenever it changes.
 func runEngine(e *Env) error {
 	foreground := e.Flags.Bool("foreground", false, "run the engine here instead of starting it detached")
 	wait := e.Flags.Duration("wait", 0, "how long to wait for another engine to give up the lock")
@@ -99,8 +99,7 @@ func runDown(e *Env) error {
 // turn.Spawn, for each turn. SIGTERM interrupts the turn.
 func runTurn(e *Env) error {
 	o := turn.Options{}
-	e.Flags.DurationVar(&o.IdleTimeout, "idle", 0, "end the turn as timeout after this long with no output (default 20m)")
-	e.Flags.DurationVar(&o.Grace, "grace", 0, "how long the CLI gets to exit before it is killed (default 10s)")
+	o.Flags(e.Flags)
 	logFD := e.Flags.Int("log-fd", 0, "the attempt's log, open and locked, as turn.Spawn passes it")
 	args, err := e.Parse(1, 1)
 	if err != nil {

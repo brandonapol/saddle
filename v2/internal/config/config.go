@@ -169,6 +169,9 @@ func parse(text string) (Config, error) {
 		if !md.IsDefined("providers", name, "verified") {
 			p.Verified = name != "grok"
 		}
+		if name == "claude" && !md.IsDefined("providers", name, "args") {
+			p.Args = []string{"--strict-mcp-config"} // the owner's own MCP servers stay out of saddle's turns
+		}
 		c.Providers[name] = p
 		durations = append(durations, toml.Key{"providers", name, "window"})
 	}

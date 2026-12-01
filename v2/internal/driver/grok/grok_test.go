@@ -330,3 +330,22 @@ func TestCanary(t *testing.T) {
 		t.Errorf("resumed turn: outcome %+v, session %q, want ok and %q", got, sessionOf(events), session)
 	}
 }
+
+// A worker's turn and the orchestrator's, as Permit spells them. No real
+// grok turn has checked these rules yet (#1000).
+func TestPermit(t *testing.T) {
+	head := []string{"grok", "-p", "--output-format", "streaming-messages-json"}
+	for role, want := range map[string][]string{
+		"worker": {"--allow", "Bash", "--deny", "Bash(git push:*)", "--deny", "Bash(gh pr create:*)",
+			"--deny", "Bash(gh pr merge:*)", "--permission-mode", "acceptEdits"},
+		"orchestrator": {"--allow", "Bash(git status:*)", "--allow", "Bash(git log:*)", "--allow", "Bash(git diff:*)",
+			"--allow", "Bash(git show:*)", "--allow", "Bash(gh pr view:*)", "--allow", "Bash(gh pr list:*)",
+			"--allow", "Bash(gh issue view:*)", "--deny", "Edit", "--deny", "Write"},
+	} {
+		allow, deny, args := grok.Driver{}.Permit(role, "/repo/.git")
+		got := grok.Driver{}.Start(driver.Turn{Allow: allow, Deny: deny, Args: args}).Argv
+		if !slices.Equal(got, append(slices.Clone(head), want...)) {
+			t.Errorf("%s:\n got %q\nwant %q", role, got, want)
+		}
+	}
+}

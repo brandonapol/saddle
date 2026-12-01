@@ -186,6 +186,9 @@ func status(x *store.Tx, q *call) (r Result, err error) {
 	for _, o := range q.snap.Questions {
 		r.Rows = append(r.Rows, fmt.Sprintf("question %d from t%d: %s %v", o.ID, o.Task, o.Body, o.Options))
 	}
+	if v := q.snap.Settings[store.ConfigError].Value; v != "" {
+		r.Rows = append(r.Rows, "config.toml did not load, so the last good one is in use: "+v)
+	}
 	for _, m := range Modes {
 		if v, ok := q.snap.Settings[m]; ok {
 			r.Rows = append(r.Rows, "mode "+m+" "+v.Value)

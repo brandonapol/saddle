@@ -82,6 +82,12 @@ func git(ctx context.Context, dir string, args ...string) (string, error) {
 	return run(ctx, dir, "git", append([]string{"-c", "core.quotePath=false"}, args...)...)
 }
 
+// CommonDir is the repo's git directory, which every worktree shares and
+// writes its commits to.
+func (r Repo) CommonDir(ctx context.Context) (string, error) {
+	return git(ctx, r.Dir, "rev-parse", "--path-format=absolute", "--git-common-dir")
+}
+
 func lines(out string, err error) ([]string, error) {
 	if err != nil || out == "" {
 		return nil, err

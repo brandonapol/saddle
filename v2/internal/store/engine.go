@@ -27,6 +27,9 @@ const (
 	// ProvidersOut is the first reset time, in Unix milliseconds, the engine
 	// recorded when it last found every provider out.
 	ProvidersOut = "providers_out"
+	// ConfigError is why config.toml did not load when the engine last read
+	// it, so the last good one is still in use; empty when it loaded.
+	ConfigError = "config_error"
 )
 
 // Heartbeat is the engine's last tick, for status and the TUI.

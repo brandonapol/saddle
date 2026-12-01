@@ -267,7 +267,25 @@ only those six events, one `end` at most and nothing after it.
   task while someone is attached.
 - **Permissions are decided before the turn.** Workers may edit and run
   commands inside their worktree and may not push. The orchestrator may run
-  read-only git and `gh`, and may not edit files.
+  read-only git and `gh`, and may not edit files. Each driver says how its
+  CLI spells that (`Driver.Permit`); the engine adds `[turn] idle_timeout`
+  and `grace` and, last, `[providers.<name>] args`, and passes it all to
+  `saddle2 turn` as `-arg`, `-allow` and `-deny` flags (`Engine.turnFlags`).
+  - **claude**: `--permission-mode acceptEdits` (edits inside the worktree
+    only), `Bash` allowed, and `git push`, `gh pr create` and `gh pr merge`
+    denied by rule. Bash itself is not confined to the worktree.
+    `--strict-mcp-config` is the default `[providers.claude] args`, so the
+    owner's own MCP servers stay out; setting `args` replaces it.
+  - **codex**: its sandbox is the permission. `--sandbox workspace-write`
+    with `--add-dir <the repo's git common dir>`, without which it cannot
+    commit in a worktree. The sandbox has no network, and that is what
+    refuses a push or a `gh` call: a remote that is a directory the sandbox
+    can write (under `/tmp`) is not protected. The orchestrator gets
+    `--sandbox read-only`, so it reads git but not `gh`.
+  - **grok**: the same rules as claude, not yet checked on a real turn.
+- **config.toml is read again when its mtime changes**, at the start of a
+  tick. A file that does not load keeps the last good config, and the error
+  is the `config_error` setting, which `status` shows.
 - Each driver has contract tests on recorded streams, and a nightly canary
   runs one real turn per installed CLI, because their formats change.
 

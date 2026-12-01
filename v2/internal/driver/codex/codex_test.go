@@ -233,3 +233,18 @@ func TestCanary(t *testing.T) {
 		t.Errorf("exit %d: outcome %+v, session %q, ended %v; want an ok turn with a session and an end", exit, got, session, n.Ended())
 	}
 }
+
+// A worker's turn and the orchestrator's, as Permit spells them. Checked on
+// a real turn by turn.TestRealWorkerTurn.
+func TestPermit(t *testing.T) {
+	for role, want := range map[string][]string{
+		"worker":       {"codex", "exec", "--json", "--sandbox", "workspace-write", "--add-dir", "/repo/.git", "-"},
+		"orchestrator": {"codex", "exec", "--json", "--sandbox", "read-only", "-"},
+	} {
+		allow, deny, args := Driver{}.Permit(role, "/repo/.git")
+		got := Driver{}.Start(driver.Turn{Allow: allow, Deny: deny, Args: args}).Argv
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("%s:\n got %q\nwant %q", role, got, want)
+		}
+	}
+}

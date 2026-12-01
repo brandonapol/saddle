@@ -3,6 +3,7 @@ package turn
 import (
 	"context"
 	"encoding/json"
+	"flag"
 	"fmt"
 	"os"
 	"os/exec"
@@ -40,10 +41,26 @@ type Options struct {
 	// env: the wrapper adds SADDLE_ROLE, SADDLE_TASK and SADDLE_STATE. Empty
 	// gives the agent none.
 	MCP []string
+	// Args, Allow and Deny go to the driver as they are: the engine decided
+	// them, from the driver's Permit and [providers.<name>] args.
+	Args, Allow, Deny []string
 	// Log is the attempt's log, already open and locked, as Spawn hands it
 	// over. Nil makes Run open and lock it. Run closes it.
 	Log   *os.File
 	Clock Clock
+}
+
+// Flags are the flags of `saddle2 turn` that the engine sets, as Spawn's
+// flags. The state directory is the command's own flag.
+func (o *Options) Flags(fs *flag.FlagSet) {
+	fs.DurationVar(&o.IdleTimeout, "idle", 0, "end the turn as timeout after this long with no output (default 20m)")
+	fs.DurationVar(&o.Grace, "grace", 0, "how long the CLI gets to exit before it is killed (default 10s)")
+	for name, list := range map[string]*[]string{"arg": &o.Args, "allow": &o.Allow, "deny": &o.Deny} {
+		fs.Func(name, "one "+name+" of the CLI's turn, as the engine decided it (repeatable)", func(v string) error {
+			*list = append(*list, v)
+			return nil
+		})
+	}
 }
 
 // Line is one line of an attempt's log. A line of the CLI's output has Raw
@@ -182,6 +199,7 @@ func (r *run) command(d driver.Driver, msgs []store.Message) (driver.Turn, drive
 		Cwd:    r.task.Worktree,
 		Dir:    Dir(state, r.task.ID, r.att.ID),
 		Model:  r.att.Model,
+		Args:   r.o.Args, Allow: r.o.Allow, Deny: r.o.Deny,
 	}
 	if t.Cwd == "" { // the orchestrator has no worktree: it runs in the repo
 		t.Cwd = filepath.Dir(state)

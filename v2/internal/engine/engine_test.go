@@ -36,6 +36,7 @@ var bg = context.Background()
 // real MCP server, each as cmd/saddle runs it.
 func TestMain(m *testing.M) {
 	if len(os.Args) > 1 {
+		registerFake()
 		switch os.Args[1] {
 		case "turn":
 			os.Exit(wrapper(os.Args[2:]))
@@ -63,18 +64,26 @@ func TestMain(m *testing.M) {
 	} {
 		_ = os.Setenv(k, v)
 	}
+	registerFake()
 	code := m.Run()
 	_ = os.RemoveAll(dir)
 	os.Exit(code)
+}
+
+// registerFake gives the engine and its wrappers the fake driver; the real
+// drivers register themselves, as in cmd/saddle.
+func registerFake() {
+	if d, ok := fake.FromEnv(os.Getenv); ok {
+		driver.Register(d)
+	}
 }
 
 // wrapper is `saddle2 turn`, as cmd/saddle has it, on the fake driver.
 func wrapper(args []string) int {
 	fs := flag.NewFlagSet("turn", flag.ContinueOnError)
 	o := turn.Options{}
+	o.Flags(fs)
 	fs.StringVar(&o.StateDir, "state", "", "")
-	fs.DurationVar(&o.IdleTimeout, "idle", 0, "")
-	fs.DurationVar(&o.Grace, "grace", 0, "")
 	logFD := fs.Int("log-fd", 0, "")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -84,8 +93,6 @@ func wrapper(args []string) int {
 	o.Log = os.NewFile(uintptr(*logFD), "attempt log")
 	self, _ := os.Executable()
 	o.MCP = []string{self, "mcp"}
-	d, _ := fake.FromEnv(os.Getenv)
-	driver.Register(d)
 	s, err := store.Open(o.StateDir)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)

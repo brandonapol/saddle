@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/brandonapol/saddle/v2/internal/core"
+	"github.com/brandonapol/saddle/v2/internal/driver"
 	"github.com/brandonapol/saddle/v2/internal/rules"
 	"github.com/brandonapol/saddle/v2/internal/store"
 	"github.com/brandonapol/saddle/v2/internal/turn"
@@ -62,6 +63,7 @@ func (e *Engine) step(name string) {
 // lock, which Spawn hands to the wrapper.
 func (e *Engine) startTurn(ctx context.Context, a core.Action) error {
 	var attempt int64
+	var role, provider string // of the turn to start, for its flags
 	var rs rules.Rules
 	snap, err := e.s.Snapshot(ctx, 0)
 	if err != nil {
@@ -78,7 +80,9 @@ func (e *Engine) startTurn(ctx context.Context, a core.Action) error {
 		if err != nil || (!ready && (t.State != string(core.Working) || t.Reason == "publishing")) {
 			return err // it moved on since the plan
 		}
-		provider, model, why := core.Route(routeTask(snap, t), e.providers(snap), e.routes(), x.Now())
+		role = t.Role
+		var model, why string
+		provider, model, why = core.Route(routeTask(snap, t), e.providers(snap), e.routes(), x.Now())
 		switch {
 		case provider == "" && ready && (t.Reason == "no_provider" || t.Held):
 			return errors.New(why) // the plan saw a provider this read does not
@@ -107,7 +111,7 @@ func (e *Engine) startTurn(ctx context.Context, a core.Action) error {
 		}
 		for _, r := range running {
 			if r.Task == a.Task {
-				attempt = r.ID
+				attempt, provider = r.ID, r.Provider
 				return nil
 			}
 		}
@@ -157,7 +161,11 @@ func (e *Engine) startTurn(ctx context.Context, a core.Action) error {
 	if alive, started := probe(turn.LogPath(e.o.StateDir, a.Task, attempt)); alive || started {
 		return nil // a wrapper has it, or had it: CloseDeadAttempt's business
 	}
-	_, err = turn.Spawn(e.o.Exe, e.o.StateDir, a.Task, attempt, e.turnFlags()...)
+	flags, err := e.turnFlags(ctx, role, provider)
+	if err != nil {
+		return err
+	}
+	_, err = turn.Spawn(e.o.Exe, e.o.StateDir, a.Task, attempt, flags...)
 	e.step("turn started")
 	if err == nil && e.spawned[attempt] {
 		// So that a wrapper that cannot even write to its log backs off.
@@ -171,8 +179,8 @@ func (e *Engine) startTurn(ctx context.Context, a core.Action) error {
 // config, its row in the providers table and the turns running on it.
 func (e *Engine) providers(snap store.Snapshot) []core.Provider {
 	var out []core.Provider
-	for _, name := range slices.Sorted(maps.Keys(e.o.Config.Providers)) {
-		c := e.o.Config.Providers[name]
+	for _, name := range slices.Sorted(maps.Keys(e.cfg().Providers)) {
+		c := e.cfg().Providers[name]
 		p := core.Provider{Name: name, Capabilities: c.Capabilities, Verified: c.Verified}
 		for _, row := range snap.Providers {
 			if row.Name == name {
@@ -190,7 +198,7 @@ func (e *Engine) providers(snap store.Snapshot) []core.Provider {
 }
 
 func (e *Engine) routes() core.Routes {
-	r := e.o.Config.Route
+	r := e.cfg().Route
 	return core.Routes{"hard": r.Hard, "standard": r.Standard, "mechanical": r.Mechanical}
 }
 
@@ -216,17 +224,35 @@ func (e *Engine) providersOut(ctx context.Context, a core.Action) error {
 	return e.s.Tx(ctx, func(x *store.Tx) error { return x.Set(store.ProvidersOut, a.Arg, "engine") })
 }
 
-// turnFlags is what the engine tells each turn's wrapper. It is the one
-// place a turn's command is shaped by the engine. The wrapper does not yet
-// take a turn's extra arguments or its allow and deny lists; when it does,
-// they are added here: [providers.<name>] args, --strict-mcp-config for
-// claude (#961), --add-dir <the repo's common directory> for codex (#962),
-// and "edit and run inside the worktree, never push" (#961).
-func (e *Engine) turnFlags() (flags []string) {
-	if t := e.o.Config.Turn; t.IdleTimeout > 0 && t.Grace > 0 {
+// turnFlags is what the engine tells each turn's wrapper, as flags of
+// `saddle2 turn`. It is the one place a turn's command is shaped by the
+// engine: [turn] idle_timeout and grace, what the provider's driver says the
+// task's role may do (Permit, which is given the repo's git directory), and
+// last [providers.<name>] args. A provider with no driver gets none: its
+// wrapper ends the turn saying so.
+func (e *Engine) turnFlags(ctx context.Context, role, provider string) (flags []string, err error) {
+	cfg := e.cfg()
+	if t := cfg.Turn; t.IdleTimeout > 0 && t.Grace > 0 {
 		flags = []string{"-idle=" + t.IdleTimeout.String(), "-grace=" + t.Grace.String()}
 	}
-	return flags
+	d, ok := driver.ByName(provider)
+	if !ok {
+		return flags, nil
+	}
+	gitDir, err := e.repo().CommonDir(ctx)
+	if err != nil {
+		return nil, err
+	}
+	allow, deny, args := d.Permit(role, gitDir)
+	for _, list := range []struct {
+		flag   string
+		values []string
+	}{{"-arg=", slices.Concat(args, cfg.Providers[provider].Args)}, {"-allow=", allow}, {"-deny=", deny}} {
+		for _, v := range list.values {
+			flags = append(flags, list.flag+v)
+		}
+	}
+	return flags, nil
 }
 
 // closeDeadAttempt ends an attempt whose wrapper died. turn.Alive does it:
@@ -253,7 +279,7 @@ func (e *Engine) createWorktree(ctx context.Context, a core.Action) error {
 	if err != nil || t.Worktree != "" || t.State != string(core.Working) {
 		return err
 	}
-	w, err := e.o.Repo.Create(ctx, t.ID, t.Title)
+	w, err := e.repo().Create(ctx, t.ID, t.Title)
 	if err != nil {
 		return err
 	}
@@ -293,7 +319,7 @@ func (e *Engine) observeForge(ctx context.Context, _ core.Action) error {
 // interval: four times longer when no task is live or the forge's rate
 // limit is low, and later still while a failed read backs off.
 func (e *Engine) forgeRead(o core.Observation) core.Action {
-	every := e.o.Config.Forge.Interval
+	every := e.cfg().Forge.Interval
 	if len(o.Tasks) == 0 || e.o.Forge.Rate().Low() {
 		every *= 4
 	}

@@ -64,7 +64,7 @@ func (e *Engine) publish(ctx context.Context, a core.Action) error {
 	if err != nil {
 		return err
 	}
-	repo, w := e.o.Repo, git.Worktree{Branch: t.Branch, Dir: t.Worktree}
+	repo, w := e.repo(), git.Worktree{Branch: t.Branch, Dir: t.Worktree}
 	head, err := repo.Head(ctx, w)
 	if err != nil {
 		return err
@@ -93,7 +93,7 @@ func (e *Engine) publish(ctx context.Context, a core.Action) error {
 		return err
 	}
 	if red != "" {
-		return e.sendBack(ctx, t, "check", fmt.Sprintf("The repo's check, `%s`, failed on your branch, so nothing was pushed. Fix it, commit, and call finish again. Its output ended:\n%s", e.o.Config.Repo.Check, red))
+		return e.sendBack(ctx, t, "check", fmt.Sprintf("The repo's check, `%s`, failed on your branch, so nothing was pushed. Fix it, commit, and call finish again. Its output ended:\n%s", e.cfg().Repo.Check, red))
 	}
 	e.step("checked")
 	conflicts, err := repo.Rebase(ctx, w)
@@ -160,7 +160,7 @@ func (e *Engine) openPR(ctx context.Context, t store.Task, f store.Finish, base 
 // that takes the task out of publishing, which happens once per finish.
 func (e *Engine) sendBack(ctx context.Context, t store.Task, reason, body string) error {
 	return e.s.Tx(ctx, func(x *store.Tx) error {
-		_, _, err := x.Transition(t.ID, core.Event{Kind: core.PublishFailed, Arg: reason, FixCap: e.o.Config.Merge.FixAttempts})
+		_, _, err := x.Transition(t.ID, core.Event{Kind: core.PublishFailed, Arg: reason, FixCap: e.cfg().Merge.FixAttempts})
 		if err != nil || body == "" {
 			return stillPublishing(err)
 		}
@@ -184,7 +184,7 @@ func stillPublishing(err error) error {
 // command runs. A check that did not run to its own end is an error, not a
 // red check.
 func (e *Engine) check(ctx context.Context, dir, tree string) (red string, err error) {
-	command := e.o.Config.Repo.Check
+	command := e.cfg().Repo.Check
 	if command == "" {
 		return "", nil
 	}
@@ -198,7 +198,7 @@ func (e *Engine) check(ctx context.Context, dir, tree string) (red string, err e
 	if err := e.s.Tx(ctx, func(x *store.Tx) (err error) { before, err = passed(x); return err }); err != nil || slices.Contains(before, key) {
 		return "", err
 	}
-	release, err := store.CheckSlot(ctx, e.o.CheckSlots, e.o.Config.Limits.Checks)
+	release, err := store.CheckSlot(ctx, e.o.CheckSlots, e.cfg().Limits.Checks)
 	if err != nil {
 		return "", err
 	}
@@ -231,11 +231,11 @@ func (e *Engine) check(ctx context.Context, dir, tree string) (red string, err e
 // rules reads the repo's rules: again from the forge the first time this
 // engine asks, from the settings cache after that.
 func (e *Engine) rules(ctx context.Context) (rules.Rules, error) {
-	c := e.o.Config
+	c := e.cfg()
 	e.mu.Lock()
 	reload := !e.rulesRead
 	e.mu.Unlock()
-	rs, err := rules.Current(ctx, e.s, e.o.Repo.Dir, e.o.Forge, rules.Config{Attribution: c.Repo.Attribution,
+	rs, err := rules.Current(ctx, e.s, e.repo().Dir, e.o.Forge, rules.Config{Attribution: c.Repo.Attribution,
 		CommitConvention: c.Repo.CommitConvention, TitleConvention: c.Repo.TitleConvention, MergeMethod: forge.Method(c.Merge.Method)}, reload)
 	e.mu.Lock()
 	e.rulesRead = e.rulesRead || err == nil
