@@ -290,7 +290,8 @@ func TestUpdateLoopDoesNoIO(t *testing.T) {
 		t.Errorf("%s: the update loop does no I/O; read in the reader goroutine and write by returning an Action", f)
 	}
 	// The walk must really have gone through the panes and into render.
-	for _, want := range []string{"TaskPane).Update", "LogPane).Render", "Reader).Follow", "render.List).View", "render.Log).Append", "Model).queue"} {
+	for _, want := range []string{"TaskPane).Update", "LogPane).Render", "Reader).Follow", "render.List).View", "render.Log).Append", "Model).queue",
+		"views.Screen).Update", "views.Screen).Render", "views.Screen).sync", "views.Screen).needs", "views.Screen).drawLog", "views.chat).lines"} {
 		if !slices.ContainsFunc(reached, func(name string) bool { return strings.HasSuffix(name, want) }) {
 			t.Errorf("the walk from Update never reached %s, so it proves nothing about it; reached %d functions", want, len(reached))
 		}

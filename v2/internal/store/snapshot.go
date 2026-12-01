@@ -3,6 +3,8 @@ package store
 import (
 	"context"
 	"database/sql"
+
+	"github.com/brandonapol/saddle/v2/internal/core"
 )
 
 // Bounds on what one snapshot reads, whatever the database holds.
@@ -17,10 +19,14 @@ const (
 // transaction so it is consistent. It is a value: nothing in it changes
 // after it is returned.
 type Snapshot struct {
-	At        int64      // when it was read, Unix milliseconds
-	Live      []Task     // not merged or closed, oldest first
-	Ended     []Task     // merged or closed, most recent first
-	Questions []Question // unanswered, oldest first
+	At        int64        // when it was read, Unix milliseconds
+	Live      []Task       // not merged or closed, oldest first
+	Ended     []Task       // merged or closed, most recent first
+	Questions []Question   // unanswered, oldest first
+	PRs       []PR         // the live tasks' PRs, as the forge last described them
+	Turns     []Turns      // the live tasks' attempts, counted
+	Chat      []Message    // the orchestrator's inbox, newest first
+	Usage     []core.Usage // the last UsageSpan, a minute of one provider each, newest first
 	Settings  map[string]Setting
 	Providers []Provider
 	Needs     map[string][]string // a ticket's Needs, for each ticket that has any
@@ -45,6 +51,10 @@ var snapshotQueries = map[string]string{
 	"oldest":    "SELECT COALESCE(MIN(id), 0), COALESCE(MAX(id), 0) FROM events",
 	"pending":   pendingQuery,
 	"running":   runningQuery,
+	"prs":       prsQuery,
+	"turns":     turnsQuery,
+	"chat":      chatQuery,
+	"usage":     usageQuery,
 }
 
 // Snapshot reads the current state and the events after since. Pass 0 the
@@ -88,6 +98,10 @@ func (s *Store) Snapshot(ctx context.Context, since int64) (Snapshot, error) {
 		snap.Questions = append(snap.Questions, q)
 	}
 	if err := closeRows(rows); err != nil {
+		return snap, err
+	}
+
+	if err := snap.display(ctx, tx); err != nil {
 		return snap, err
 	}
 

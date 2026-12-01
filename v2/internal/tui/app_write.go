@@ -21,7 +21,15 @@ const (
 	Answer               // answer Question, which Task asked, with Text
 	Command              // apply Event (kill, retry, hold, release) to Task
 	Mode                 // set the setting Key to Text
+	Attach               // take the terminal to Task's agent
+	OpenPR               // show the PR numbered Question in the browser
 )
+
+// Unavailable is the error of a write that waits on another part of saddle.
+// A ResultMsg shows it as it is.
+type Unavailable string
+
+func (u Unavailable) Error() string { return string(u) }
 
 // Action is one write, as data. A pane returns it from Update; the writer
 // goroutine does it and the result comes back as a ResultMsg.
@@ -32,6 +40,25 @@ type Action struct {
 	Event    core.Kind
 	Key      string
 	Text     string
+	// Interrupt stops Task's running turn to deliver a Message.
+	Interrupt bool
+}
+
+// tool is the saddle tool that does the action and its arguments, or ""
+// when it has none.
+func (a Action) tool() (string, map[string]any) {
+	task := fmt.Sprintf("t%d", a.Task)
+	switch {
+	case a.Do == Message:
+		return "message", map[string]any{"task": task, "body": a.Text, "interrupt": a.Interrupt}
+	case a.Do == Answer:
+		return "answer", map[string]any{"question": a.Question, "answer": a.Text}
+	case a.Do == Command:
+		return string(a.Event), map[string]any{"task": task}
+	case a.Do == Mode && a.Key != store.Workers: // the slots are a setting with no tool
+		return "mode", map[string]any{"name": a.Key, "value": a.Text}
+	}
+	return "", nil
 }
 
 func (a Action) String() string {
@@ -42,17 +69,28 @@ func (a Action) String() string {
 		return fmt.Sprintf("answer t%d", a.Task)
 	case Command:
 		return fmt.Sprintf("%s t%d", a.Event, a.Task)
+	case Attach:
+		return fmt.Sprintf("attach t%d", a.Task)
+	case OpenPR:
+		return fmt.Sprintf("open #%d", a.Question)
 	}
 	return fmt.Sprintf("%s = %s", a.Key, a.Text)
 }
 
 // ResultMsg says how a write went.
 type ResultMsg struct {
-	Action Action
-	Err    error
+	Action  Action
+	Summary string // what the tool said it did
+	Err     error
 }
 
 func (r ResultMsg) String() string {
+	if u, ok := r.Err.(Unavailable); ok {
+		return string(u)
+	}
+	if r.Err == nil && r.Summary != "" {
+		return r.Summary
+	}
 	if r.Err != nil {
 		return r.Action.String() + " failed: " + r.Err.Error()
 	}
@@ -60,14 +98,28 @@ func (r ResultMsg) String() string {
 }
 
 // writeLoop is the writer goroutine: one transaction per action, in order.
-func writeLoop(ctx context.Context, src Source, in <-chan Action, send func(tea.Msg)) {
+func writeLoop(ctx context.Context, cfg Config, in <-chan Action, send func(tea.Msg)) {
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case a := <-in:
-			err := src.Tx(ctx, func(tx *store.Tx) error { return apply(tx, a) })
-			send(ResultMsg{Action: a, Err: err})
+			r := ResultMsg{Action: a}
+			switch name, args := a.tool(); {
+			case a.Do == Attach && cfg.Attach == nil:
+				r.Err = Unavailable("attach is not available yet")
+			case a.Do == Attach:
+				r.Err = cfg.Attach(ctx, a.Task)
+			case a.Do == OpenPR && cfg.OpenPR == nil:
+				r.Err = Unavailable("opening a PR in the browser is not available yet")
+			case a.Do == OpenPR:
+				r.Err = cfg.OpenPR(ctx, a.Question)
+			case name != "" && cfg.Tool != nil:
+				r.Summary, r.Err = cfg.Tool(ctx, name, args)
+			default:
+				r.Err = cfg.Source.Tx(ctx, func(tx *store.Tx) error { return apply(tx, a) })
+			}
+			send(r)
 		}
 	}
 }

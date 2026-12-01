@@ -505,6 +505,7 @@ func TestSnapshotQueriesUseIndexes(t *testing.T) {
 	args := map[string][]any{
 		"live": {MaxLive}, "ended": {MaxEnded}, "questions": {MaxOpen},
 		"events": {int64(10), MaxEvents}, "oldest": {}, "pending": {int64(1)}, "running": {},
+		"prs": {MaxLive}, "turns": {MaxLive}, "chat": {int64(1), MaxChat}, "usage": {int64(10), MaxUsage},
 	}
 	for name, q := range snapshotQueries {
 		a, ok := args[name]
@@ -596,5 +597,63 @@ func TestATaskKeepsWhyItWasRoutedAndASnapshotHasTicketNeeds(t *testing.T) {
 	}
 	if n := snap.Needs; len(n) != 1 || len(n["7"]) != 1 || n["7"][0] != "images" {
 		t.Errorf("Needs = %v; want only ticket 7's", n)
+	}
+}
+
+// TestSnapshotCarriesWhatTheTUIShows: the live tasks' PRs and turns, the
+// orchestrator's inbox and recent usage, each bounded.
+func TestSnapshotCarriesWhatTheTUIShows(t *testing.T) {
+	s := open(t)
+	var orch, live, gone Task
+	tx(t, s, func(x *Tx) (err error) {
+		if orch, err = x.CreateTask(Task{Title: "orchestrator", Role: core.Orchestrator}); err != nil {
+			return err
+		}
+		if live, err = x.CreateTask(Task{Title: "live"}); err != nil {
+			return err
+		}
+		if gone, err = x.CreateTask(Task{Title: "gone"}); err != nil {
+			return err
+		}
+		if _, _, err = x.Transition(gone.ID, core.Event{Kind: core.Kill}); err != nil {
+			return err
+		}
+		for _, p := range []PR{{Task: live.ID, Number: 12, Review: "required", Checks: []Check{{"lint", "fail"}, {"test", "pass"}}}, {Task: gone.ID, Number: 13}} {
+			if err = x.PutPR(p); err != nil {
+				return err
+			}
+		}
+		for range 2 {
+			a, err := x.StartAttempt(Attempt{Task: live.ID, Provider: "claude", Model: "opus"})
+			if err != nil {
+				return err
+			}
+			if err = x.AddUsage(a, 100, 20, 0.5, false); err != nil {
+				return err
+			}
+		}
+		for i := range MaxChat + 20 {
+			if _, err = x.Send(Message{To: orch.ID, Sender: "owner", Body: fmt.Sprint("message ", i)}); err != nil {
+				return err
+			}
+		}
+		_, err = x.Send(Message{To: live.ID, Sender: "owner", Body: "not the orchestrator's"})
+		return err
+	})
+	snap, err := s.Snapshot(context.Background(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(snap.PRs) != 1 || snap.PRs[0].Number != 12 || snap.PRs[0].Review != "required" || len(snap.PRs[0].Checks) != 2 || snap.PRs[0].Checks[0] != (Check{"lint", "fail"}) {
+		t.Errorf("PRs %+v; want the live task's alone, with its checks", snap.PRs)
+	}
+	if len(snap.Turns) != 1 || snap.Turns[0] != (Turns{Task: live.ID, Count: 2, Tokens: 240}) {
+		t.Errorf("turns %+v; want 2 attempts and 240 tokens for t%d", snap.Turns, live.ID)
+	}
+	if len(snap.Chat) != MaxChat || snap.Chat[0].Body != fmt.Sprint("message ", MaxChat+19) || snap.Chat[0].To != orch.ID {
+		t.Errorf("chat holds %d messages, the first %+v; want the newest %d, newest first", len(snap.Chat), snap.Chat[0], MaxChat)
+	}
+	if len(snap.Usage) != 1 || snap.Usage[0].Provider != "claude" || snap.Usage[0].In != 200 || snap.Usage[0].Cost != 1 {
+		t.Errorf("usage %+v; want one minute of claude", snap.Usage)
 	}
 }

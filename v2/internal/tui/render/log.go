@@ -48,6 +48,22 @@ func (l *Log) Append(lines ...string) {
 // Scroll moves by lines: positive goes back, negative toward the tail.
 func (l *Log) Scroll(by int) { l.back = max(0, min(l.back+by, len(l.buf)-1)) }
 
+// Seek scrolls to the nearest line match accepts, before (dir 1) or after
+// (dir -1) the line that is under rows from the bottom of the screen, and
+// puts it there. It reports whether there was one.
+func (l *Log) Seek(dir, under int, match func(line string) bool) bool {
+	for i := len(l.buf) - 1 - l.back - under - dir; i >= 0 && i < len(l.buf); i -= dir {
+		if match(l.buf[(l.head+i)%len(l.buf)].raw) {
+			l.back = max(0, len(l.buf)-1-i-under)
+			return true
+		}
+	}
+	return false
+}
+
+// Following reports whether the view shows the tail.
+func (l *Log) Following() bool { return l.back == 0 }
+
 // View returns the last height rows up to the scroll position. draw turns
 // one log line into one or more rows; it is called only for lines on
 // screen that were not yet drawn at this width.

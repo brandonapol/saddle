@@ -2,10 +2,14 @@ package store
 
 // migrations are applied in order; PRAGMA user_version records how many have
 // run. They are forward-only: never edit one that has shipped, add another.
-var migrations = []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5}
+var migrations = []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6}
 
 // schemaV5: how a task's provider and model were chosen (core.Route's why).
 const schemaV5 = `ALTER TABLE tasks ADD COLUMN why TEXT NOT NULL DEFAULT ''`
+
+// schemaV6 indexes every inbox row by its task, for the orchestrator's
+// conversation in the TUI.
+const schemaV6 = `CREATE INDEX inbox_to ON inbox(to_task, id)`
 
 // schemaV4: what a worker said when it called finish, kept for publishing,
 // and the difficulty a task is routed by.

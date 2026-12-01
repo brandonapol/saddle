@@ -535,7 +535,40 @@ In `internal/tui` (#983):
 - `saddle up --trace <file>` writes one line per frame: the messages it
   took in and the microseconds spent handling them and drawing.
 
-The screens are designed separately; see the TUI design canvas.
+In `internal/tui/views` (#984), built from the TUI design canvas:
+
+- `Screen` is the one pane. It draws the whole terminal: a header (the
+  repo, base's CI, the numbered views, the needs-you count, the engine's
+  heartbeat), the view, the modes strip and one line of keys. From 100
+  columns two panes show side by side (the board and the chat, or a compact
+  board and the detail); under that one shows at a time and the chat is
+  view 4.
+- The views are the board (live tasks grouped by state, then today's merged
+  and closed ones, collapsed), the detail (a task's facts and its log by
+  turn), needs you (a card per open question, per PR that waits for a
+  review and per task that gave up or failed) and the chat (the
+  orchestrator's inbox and its log, merged by time).
+- `Phrase` turns a state, a reason and the PR's cached checks into the
+  words a row shows ("after t13 merges", "fixing red CI on #1002"). No view
+  prints a raw reason.
+- The key map (`tui.Keys`) is one table: the views look keys up in it and
+  the help overlay is drawn from it. Every colour comes from one
+  `tui.Theme`; `NO_COLOR` draws with none, and each state has a glyph and a
+  word besides its colour.
+- The reader makes log lines readable before it sends them
+  (`views.Readable`), follows the orchestrator's log besides the selected
+  task's, and sends the time once a second so that ages grow. For display
+  only, a snapshot also carries the live tasks' PRs (`prs`), their turns
+  counted, the orchestrator's last 100 inbox rows and each provider's
+  usage per minute for the last 24 hours.
+- A write the owner asks for runs the same tool the command line runs
+  (`mcp.Do` as the owner). `enter` (attach) and `o` (open the PR) call
+  functions the TUI is given; until `saddle attach` exists (#981) they say
+  they are not available.
+- `-` and `+` write the `workers` setting the scheduler reads; unset or
+  zero, the strip shows `[limits] workers`.
+- Shown but not yet written by anything: base's CI (the setting
+  `base.checks`) and the `prs` cache.
 
 ## Code layout
 

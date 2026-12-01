@@ -138,7 +138,10 @@ func up(e *Env) error {
 		return err
 	}
 	defer s.Close()
-	cfg := tui.Config{Source: s, LogPath: tui.NewestLog(filepath.Join(dir, "logs"))}
+	cfg, err := screen(s, dir, e.Build)
+	if err != nil {
+		return err
+	}
 	if *trace != "" {
 		f, err := e.Create(*trace)
 		if err != nil {

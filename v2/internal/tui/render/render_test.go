@@ -178,3 +178,27 @@ func TestFitIsExactlyTheWidth(t *testing.T) {
 		t.Error("Fit should cut with an ellipsis and give nothing for no width")
 	}
 }
+
+func TestLogSeeksToALine(t *testing.T) {
+	var l Log
+	for i := range 100 {
+		l.Append(fmt.Sprintf("line %d", i))
+	}
+	tens := func(line string) bool { return strings.HasSuffix(line, "0") }
+	if !l.Seek(1, 4, tens) || l.Following() {
+		t.Fatal("no line found going back")
+	}
+	if out := l.View(30, 5, Fit); !strings.HasPrefix(out, "line 90 ") {
+		t.Fatalf("seeking back with 4 rows under should put line 90 at the top of 5 rows:\n%s", out)
+	}
+	l.Seek(1, 4, tens)
+	if out := l.View(30, 5, Fit); !strings.HasPrefix(out, "line 80 ") {
+		t.Fatalf("a second seek should go to line 80:\n%s", out)
+	}
+	if l.Seek(-1, 4, tens); !strings.HasPrefix(l.View(30, 5, Fit), "line 90 ") {
+		t.Fatal("seeking forward should return to line 90")
+	}
+	if l.Seek(-1, 4, tens) {
+		t.Error("there is no line ending in 0 after line 90")
+	}
+}

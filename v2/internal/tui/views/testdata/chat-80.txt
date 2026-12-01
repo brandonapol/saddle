@@ -1,0 +1,30 @@
+ saddle   1 board  2 detail  3 ▲ 2  4 chat                    main ✓ · engine ● 
+────────────────────────────────────────────────────────────────────────────────
+ ORCHESTRATOR · claude·sonnet                                                   
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+ you                                                                            
+ Work through the v2 tickets in order. Keep four slots full.                    
+                                                                                
+ orchestrator                                                                   
+ Started t14, t15 and t17. t19 waits because it touches the store package t14 is
+ writing. t18 waits for the forge PR to merge.                                  
+                                                                                
+ ── t12 published #999 · checks green · auto-merge requested                    
+ ── t15 #1002 red: lint. Sent back to t15, attempt 1 of 2                       
+                                                                                
+ orchestrator                                                                   
+ Two things need you. t16 asks whether the codex driver may write a per-attempt 
+ CODEX_HOME.                                                                    
+ And #1001 needs a review, since branch protection requires one.                
+                                                                                
+ ┌────────────────────────────────────────────────────────────────────────────┐ 
+ │ › yes█                                                                     │ 
+ └────────────────────────────────────────────────────────────────────────────┘ 
+────────────────────────────────────────────────────────────────────────────────
+ autopilot on  infinite off  automerge on  slots 3/4                 claude 62% 
+ enter send · esc back · ctrl+c quit, work continues                            
