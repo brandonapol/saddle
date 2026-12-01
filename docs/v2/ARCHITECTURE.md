@@ -410,6 +410,7 @@ v2/                      module github.com/brandonapol/saddle/v2
   cmd/saddle/
   internal/store/        schema, migrations, every SQL statement
   internal/core/         Transition, Plan, Route: pure, no I/O
+  internal/config/       one typed read of config.toml; reads only
   internal/engine/       observe, apply, timers, the lock
   internal/driver/       claude, codex, grok, fake; stream normaliser
   internal/turn/         the turn wrapper
