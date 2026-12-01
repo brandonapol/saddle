@@ -161,7 +161,7 @@ func ticket(ctx context.Context, f forge.Forge, label string, is forge.Issue, ol
 	}
 	// The text: what is on the issue when nobody edited it or its last editor
 	// has write access, else the text approved before.
-	t.State, t.Reason, t.ApprovedBy = Open, "", last.Actor
+	t.State, t.Reason, t.ApprovedBy, t.Bug = Open, "", last.Actor, slices.Contains(is.Labels, "bug")
 	if old.State != Open || is.Body != old.Body {
 		ok, err := is.Editor == "", error(nil)
 		if !ok {
@@ -198,7 +198,7 @@ func ticket(ctx context.Context, f forge.Forge, label string, is forge.Issue, ol
 
 func same(a, b store.Ticket) bool {
 	return a.Title == b.Title && a.Body == b.Body && a.ApprovedBy == b.ApprovedBy && a.Difficulty == b.Difficulty &&
-		a.State == b.State && a.Reason == b.Reason && slices.Equal(a.Touches, b.Touches) &&
+		a.State == b.State && a.Bug == b.Bug && a.Reason == b.Reason && slices.Equal(a.Touches, b.Touches) &&
 		slices.Equal(a.After, b.After) && slices.Equal(a.Needs, b.Needs)
 }
 

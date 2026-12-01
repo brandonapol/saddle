@@ -447,6 +447,18 @@ func TestMode(t *testing.T) {
 	if got := w.snap().Settings["autopilot"]; got.Value != "on" || got.UpdatedBy != "orchestrator" {
 		t.Errorf("setting = %+v, want on, set by the orchestrator", got)
 	}
+	// A budget is a setting too: a value of its kind, or off.
+	w.refused(w.orch, "mode", Args{"name": "budget.tasks", "value": "on"}, "for budget.tasks a count of tasks")
+	w.refused(w.orch, "mode", Args{"name": "budget.until", "value": "soon"}, "a time such as 2027")
+	for name, value := range map[string]string{"budget.tasks": "20", "budget.share": "0.8", "budget.until": "2027-01-01T18:00:00Z"} {
+		w.do(w.orch, "mode", Args{"name": name, "value": value})
+		if got := w.snap().Settings[name]; got.Value != value || got.UpdatedBy != "orchestrator" {
+			t.Errorf("%s = %+v, want %s, set by the orchestrator", name, got, value)
+		}
+	}
+	if r := w.do(w.orch, "mode", Args{"name": "budget.tasks", "value": "off"}); r.Summary != "budget.tasks is off" {
+		t.Errorf("summary = %q", r.Summary)
+	}
 }
 
 func TestStatusForAWorker(t *testing.T) {

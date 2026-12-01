@@ -102,7 +102,8 @@ func TestEveryCommandHasHelpAnExampleAndAGlossaryEntry(t *testing.T) {
 
 // A file that registers a command wins over the placeholder for its name.
 func TestARegisteredCommandReplacesItsPlaceholder(t *testing.T) {
-	t.Cleanup(func() { delete(commands, "mode") })
+	real := commands["mode"]
+	t.Cleanup(func() { commands["mode"] = real })
 	register(Command{Name: "mode", Help: "the real one", Example: "saddle2 mode pause on", Run: func(e *Env) error {
 		_, err := fmt.Fprintln(e.Stdout, "real")
 		return err
@@ -267,11 +268,11 @@ func TestStatusPrintsOneSnapshot(t *testing.T) {
 	}
 	snap.At = now.UnixMilli()
 	var text bytes.Buffer
-	if err := printStatus(&text, snap); err != nil {
+	if err := printStatus(&text, snap, config.Budget{}); err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		"engine: last tick 2s ago, took 7ms (build abc123, pid 4242)", "modes: automerge=off autopilot=off infinite=off pause=on",
+		"engine: last tick 2s ago, took 7ms (build abc123, pid 4242)", "pause         on     owner, 1m30s ago  `saddle2 mode pause off`; running turns finish", "automerge     on     default",
 		"t1    ready  slot    1m30s      task 1", "t500  ready", "(the oldest 500 live tasks; there may be more)",
 		"1   t2    1m30s  which database?  sqlite | postgres", "publish:t3  3      30s      push rejected", "`saddle2 answer <id> <answer>`",
 	} {
@@ -281,12 +282,12 @@ func TestStatusPrintsOneSnapshot(t *testing.T) {
 	}
 	snap.At += 5 * time.Minute.Milliseconds()
 	text.Reset()
-	if _ = printStatus(&text, snap); !strings.Contains(text.String(), "engine: not ticking, last tick 5m2s ago; `saddle2 engine` starts it") {
+	if _ = printStatus(&text, snap, config.Budget{}); !strings.Contains(text.String(), "engine: not ticking, last tick 5m2s ago; `saddle2 engine` starts it") {
 		t.Errorf("status of a stopped engine starts %.80q", text.String())
 	}
 	// 5,000 tasks cost what store.MaxLive do: the snapshot's queries are bounded.
 	out := ok(t, "status", "--state", dir)
-	if !strings.Contains(out, "t500 ") || strings.Contains(out, "t501 ") || strings.Count(out, "\n") > store.MaxLive+12 {
+	if !strings.Contains(out, "t500 ") || strings.Contains(out, "t501 ") || strings.Count(out, "\n") > store.MaxLive+20 {
 		t.Errorf("status printed %d lines for 5,000 tasks, want %d tasks", strings.Count(out, "\n"), store.MaxLive)
 	}
 	var got struct {

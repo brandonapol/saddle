@@ -140,7 +140,13 @@ One meaning per word. This is the v2 vocabulary ([ARCHITECTURE.md](ARCHITECTURE.
   find and file more work.
 - **loop**: a prompt put in an agent's inbox on a schedule, until a
   condition.
-- **budget**: a limit past which no new turn starts.
+- **budget**: a limit past which no new turn starts: a time
+  (`budget.until`), a count of tasks autopilot makes (`budget.tasks`) or a
+  share of a provider's window (`budget.share`). Each is a setting; with
+  none, `[budget]` in the config. Raising one resumes work.
+- **proposed**: a ticket infinite mode filed under
+  `[infinite] approve = "owner"`. It carries `saddle:proposed` and is not
+  approved until the owner adds the approval label.
 - **pause**: start no turns; running ones finish.
 
 ## The TUI
@@ -200,7 +206,7 @@ inside it. The binary is `saddle2` until the cutover (#986).
   worktree and local branch removed, its PR closed.
 - **`saddle retry`**, **`saddle hold`**, **`saddle release`**: see retry
   and held, above.
-- **`saddle mode`**: turn a mode on or off.
+- **`saddle mode`**: turn a mode on or off, or set a budget.
 - **`saddle loop`**: start or stop a loop.
 - **`saddle logs`**: print the log of a task's newest attempt as text;
   `-f` follows it until the turn ends.

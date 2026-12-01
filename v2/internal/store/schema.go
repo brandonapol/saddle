@@ -2,7 +2,10 @@ package store
 
 // migrations are applied in order; PRAGMA user_version records how many have
 // run. They are forward-only: never edit one that has shipped, add another.
-var migrations = []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6}
+var migrations = []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7}
+
+// schemaV7: a ticket whose issue is labelled a bug, which autopilot takes first.
+const schemaV7 = `ALTER TABLE tickets ADD COLUMN bug INTEGER NOT NULL DEFAULT 0`
 
 // schemaV5: how a task's provider and model were chosen (core.Route's why).
 const schemaV5 = `ALTER TABLE tasks ADD COLUMN why TEXT NOT NULL DEFAULT ''`

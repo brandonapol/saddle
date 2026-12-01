@@ -11,16 +11,17 @@ type Ticket struct {
 	Touches, Needs         []string
 	After                  []int64 // issue numbers
 	State, Reason          string
+	Bug                    bool  // its issue carries the label "bug": autopilot takes it first
 	Synced                 int64 // when the row last changed
 }
 
-const ticketCols = "forge_id, title, body, approved_by, difficulty, touches, after, needs, state, reason, synced"
+const ticketCols = "forge_id, title, body, approved_by, difficulty, touches, after, needs, state, reason, synced, bug"
 
 // PutTicket writes a ticket, replacing the row with its ForgeID.
 func (t *Tx) PutTicket(k Ticket) error {
-	_, err := t.tx.Exec("INSERT OR REPLACE INTO tickets("+ticketCols+") VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+	_, err := t.tx.Exec("INSERT OR REPLACE INTO tickets("+ticketCols+") VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
 		k.ForgeID, k.Title, k.Body, k.ApprovedBy, k.Difficulty, toJSON(k.Touches), toJSON(k.After), toJSON(k.Needs),
-		k.State, k.Reason, t.now)
+		k.State, k.Reason, t.now, k.Bug)
 	return err
 }
 
@@ -42,7 +43,7 @@ func (t *Tx) Tickets() ([]Ticket, error) {
 		var k Ticket
 		var touches, after, needs string
 		if err := rows.Scan(&k.ForgeID, &k.Title, &k.Body, &k.ApprovedBy, &k.Difficulty, &touches, &after, &needs,
-			&k.State, &k.Reason, &k.Synced); err != nil {
+			&k.State, &k.Reason, &k.Synced, &k.Bug); err != nil {
 			return nil, err
 		}
 		var e1, e2, e3 error

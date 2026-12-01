@@ -37,7 +37,7 @@ var tools = []tool{
 	{"retry", orch, "task!", "Send a blocked or closed task (t14) back to work.", command(core.Retry)},
 	{"hold", orch, "task!", "Keep a task (t14) from starting, or its PR from merging, until release.", command(core.Hold)},
 	{"release", orch, "task!", "Undo hold on a task (t14).", command(core.Release)},
-	{"mode", orch, "name! value!", "Turn a mode on or off when the owner asks: name is automerge, autopilot, infinite or pause, value on or off.", mode},
+	{"mode", orch, "name! value!", "Change a mode when the owner asks: name is automerge, autopilot, infinite or pause, value on or off. A budget is a mode too: budget.until (a time such as 2027-01-01T18:00:00Z), budget.tasks (a count) or budget.share (0 to 1), or off.", mode},
 	{"ask_owner", orch, "question! options", "Ask the owner a question only they can decide; options are answers to choose from. The answer arrives as a message.", ask},
 	{"wait", orch, "timeout", "Block until a message needs you (a question, a task that ended or is blocked, the owner) or timeout seconds pass (600 if not given, and at most), and return the messages. An interactive session calls it in a loop instead of polling status.", nil},
 }

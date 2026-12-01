@@ -49,6 +49,9 @@ func Notices(o Observation) (out []Notice) {
 	if o.Forge.BaseRed { // said once each time base goes red: the key goes when base is green
 		out = append(out, Notice{Key: "base_red", Text: "Base's checks are red: saddle asks for no merge and no update until they are green."})
 	}
+	if key, text := o.Modes.Budget(o.Now); key != "" {
+		out = append(out, Notice{Key: key, Text: text})
+	}
 	tasks := map[int64]ObservedTask{}
 	for _, t := range o.Tasks {
 		tasks[t.ID] = t

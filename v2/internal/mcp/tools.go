@@ -150,10 +150,16 @@ func command(kind core.Kind) func(*store.Tx, *call) (Result, error) {
 	}
 }
 
+// mode sets a mode on or off, or a budget to a value: both are settings.
 func mode(x *store.Tx, q *call) (Result, error) {
 	name, value := q.a.str("name"), q.a.str("value")
-	if !slices.Contains(Modes, name) || (value != "on" && value != "off") {
-		return Result{}, fmt.Errorf("mode needs name, one of %s, and value, on or off", strings.Join(Modes, ", "))
+	if slices.Contains(core.Budgets, name) {
+		if _, err := core.BudgetValue(name, value); err != nil {
+			return Result{}, err
+		}
+	} else if !slices.Contains(Modes, name) || (value != "on" && value != "off") {
+		return Result{}, fmt.Errorf("mode needs name, one of %s, and value, on or off; or a budget, one of %s, and its value or off",
+			strings.Join(Modes, ", "), strings.Join(core.Budgets, ", "))
 	}
 	return Result{Summary: name + " is " + value}, x.Set(name, value, q.c.Role)
 }

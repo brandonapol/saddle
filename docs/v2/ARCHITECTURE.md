@@ -642,18 +642,43 @@ instead of stacking on it. With auto-merge on, that wait is one CI run.
 
 All are rows in `settings`, changed from the TUI, the CLI or the `mode` tool.
 
+`saddle mode <name> on|off|<value>` writes the row and an event that says
+who changed it. `status` prints each mode's value, who set it and when, and
+what it is waiting for.
+
 - **automerge** (on by default): step 5 of publishing. Off, PRs wait for you.
 - **autopilot**: the engine turns approved tickets into tasks while slots
-  are free. No model is involved.
-- **infinite**: when autopilot has nothing ready and nothing is running, the
-  orchestrator is woken to find the next work in the tracker and file
-  tickets. Turning infinite mode on is the approval for tickets it files,
-  unless `[infinite] approve = "owner"`. It stops at the budget.
+  are free. No model is involved. The engine syncs the tickets every fourth
+  forge interval. Each tick, `core.Autopilot` takes the ready tickets, bugs
+  (the label `bug`) first and then the oldest, and makes a task with the
+  `spawn` tool for each while a slot is free: a ready or working worker has
+  a slot, and a ticket whose Touches overlap a live task's waits. Its last
+  decision ("3 ready, 2 waiting on overlap, 4 waiting for a slot") is stored
+  in `settings` for status.
+- **infinite**: when autopilot has nothing ready and no worker is ready or
+  working, the orchestrator is woken to find the next work in the tracker
+  and file tickets: a standing prompt is put in its inbox, at most once per
+  `[infinite] every`, and half as often after each wake since which no task
+  was made, down to once in sixteen `every`. Turning infinite mode on is the
+  approval for tickets it files, unless `[infinite] approve = "owner"`: then
+  the prompt has it label them `saddle:proposed`, and they wait for the
+  owner to add the approval label. It stops at the budget and while paused.
+  With no orchestrator task it does nothing, and status says so.
+- **pause**: no turn starts; running turns finish.
 - **loops**: `loop "<prompt>" --every 30m [--until merged:#12] [--max 20]`
   queues that prompt to the orchestrator (or a task) on a schedule.
 - **budget**: `[budget]` stops starting turns past a share of a provider's
   window, a wall-clock time or a task count. Stopped is a setting, not a
-  latch: raise the budget and work resumes.
+  latch: raise the budget and work resumes. Each of the three is also a
+  setting (`budget.share`, `budget.until`, `budget.tasks`) that wins over
+  the config; `off` is no budget. Past `until` no turn starts. A provider
+  past `share` is routed around as if it were out, until its window moves
+  on. At `tasks` autopilot makes no more tasks: the count is of the tasks
+  made from tickets since the setting was written, or, when the number
+  comes from the config, since autopilot was last turned on: this autopilot
+  run may make that many. The owner is told once per budget reached, by
+  `notify_owner`,
+  with the command that raises it.
 
 ## TUI
 
