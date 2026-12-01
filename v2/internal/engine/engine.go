@@ -8,6 +8,7 @@ import (
 	"io"
 	"maps"
 	"os"
+	"strconv"
 	"sync"
 	"syscall"
 	"time"
@@ -29,8 +30,8 @@ type Options struct {
 	Forge    forge.Forge // nil: there is no forge to observe, and nothing is published
 
 	// Config is config.toml as it was when the engine started. The engine
-	// reads [limits], [forge] interval, [turn], [route] standard, [repo] and
-	// [merge] method and fix_attempts.
+	// reads [limits], [forge] interval, [turn], [route], [providers], [repo]
+	// and [merge] method and fix_attempts.
 	Config config.Config
 	// CheckSlots is the directory of the machine's check slots; "" is
 	// saddle/checks under the user's state directory.
@@ -235,9 +236,14 @@ func (e *Engine) tick(ctx context.Context) (next time.Time, stop bool, err error
 // observe turns one snapshot, the wrappers' locks and the last forge read
 // into what Plan decides from.
 func (e *Engine) observe(snap store.Snapshot, now int64) core.Observation {
-	o := core.Observation{Now: now, Slots: e.o.Config.Limits.Workers, Config: e.config}
+	o := core.Observation{Now: now, Slots: e.o.Config.Limits.Workers, Config: e.config, Routes: e.routes(),
+		Providers: e.providers(snap), OutTold: snap.Settings[store.ProvidersOut].Value}
+	if n, err := strconv.Atoi(snap.Settings[store.Workers].Value); err == nil && n > 0 {
+		o.Slots = n
+	}
 	for _, t := range snap.Live {
 		o.Tasks = append(o.Tasks, core.ObservedTask{ID: t.ID, Title: t.Title, Since: t.Since, Worktree: t.Worktree,
+			Touches: t.Touches, After: t.After, Route: routeTask(snap, t),
 			Task: core.Task{Role: t.Role, State: core.State(t.State), Reason: t.Reason, FixAttempts: t.FixAttempts, Held: t.Held, PR: t.PR}})
 	}
 	e.logMu.Lock()

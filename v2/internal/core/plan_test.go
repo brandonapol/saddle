@@ -11,7 +11,7 @@ import (
 func task(id int64, at string, worktree bool) ObservedTask {
 	state, reason, _ := strings.Cut(at, ":")
 	t := ObservedTask{ID: id, Title: fmt.Sprintf("task %d", id), Since: 100 * id,
-		Task: Task{Role: "worker", State: State(state), Reason: reason}}
+		Task: Task{Role: "worker", State: State(state), Reason: reason}, Route: RouteTask{Provider: "fake"}}
 	if worktree {
 		t.Worktree = fmt.Sprintf("/w/t%d", id)
 	}

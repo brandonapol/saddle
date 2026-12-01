@@ -170,7 +170,7 @@ In `internal/engine` and `internal/core/plan.go` (#968):
 ```
 tasks      id, ticket, title, prompt, role, state, reason, since,
            provider, model, session, branch, worktree, pr, touches (json),
-           after (json), fix_attempts, held, created, difficulty
+           after (json), fix_attempts, held, created, difficulty, why
 finishes   task, status, summary, pr_title, pr_body, at   -- the last `finish`
 attempts   id, task, provider, model, argv, resume_argv, pid, started,
            ended, outcome, detail, tokens_in, tokens_out, cost, session
@@ -284,13 +284,37 @@ inbox, and each message, question or finished task is a turn.
 
 ### Choosing a provider
 
-One function, `core.Route(task, providers, settings)`, used by every path
+One function, `core.Route(task, providers, routes, now)`, used by every path
 that starts a turn. It takes the ticket's difficulty (hard, standard,
 mechanical) and `Needs`, a table in config mapping each difficulty to an
-ordered list of `provider:model`, and which providers are available. A
-provider is marked out when a turn's outcome is `quota`, until the reset the
-CLI reported. A task whose provider goes out mid-work resumes on the next
-one in its own worktree with its brief and `git log` as context.
+ordered list of `provider:model`, and which providers are available. In
+order:
+
+1. A provider named on the spawn wins, verified or not. While it is out the
+   task waits (`ready: no_provider`); it is never moved to another.
+2. A task that was routed before stays on that provider, where its session
+   is, while the provider has quota.
+3. Otherwise the first entry of the difficulty's list whose provider is
+   verified (`[providers.<name>] verified`), is not out, and has every
+   capability in `Needs`. The list's order decides, not how busy a provider
+   is. A difficulty with no list uses the standard list. With no list at
+   all, every provider is equal and the one with the fewest running turns
+   is taken.
+
+The provider, the model and a phrase saying why ("codex: first in the
+standard list with quota, 1 turn running") are stored on the task
+(`tasks.why`) when its turn starts.
+
+A provider is marked out when a turn's outcome is `quota`, until the reset
+the CLI reported, or for one hour when it reported none. A reset time that
+has passed makes it available again with no write. A row that is out with no
+reset time stays out until something marks it available: that is for an
+`auth` outcome and `doctor`, which v2 does not have yet, so nothing writes
+such a row today. A task whose provider goes out mid-work is routed again on
+its next turn: it keeps its worktree, starts a new session with its brief,
+and gets a message saying it is taking over a branch and to read `git log`.
+When every verified provider is out and a task waits for one, the engine
+records the first reset time once in `settings.providers_out`.
 
 ## From ticket to main
 
@@ -339,6 +363,19 @@ A `ready` task starts when a slot is free, a provider is available, every
 `after` task is **merged**, and no `working` or `pr_open` task has
 overlapping `Touches`. Overlap is advisory and checked only here: no hook
 enforces it. A task with no `Touches` is assumed to overlap nothing.
+
+`core.Schedule` decides it, oldest task first, and `core.Plan` applies it.
+The first thing that stops a task is its reason, in this order: `held`,
+`after:<task>`, `overlap:<task>`, `no_provider`, `slot`. The reason is
+stored only when it changes. A task that waits holds nothing: a younger task
+that can run starts, and the older one starts on the first tick after what
+it waited for is gone, ahead of every younger task. Of two ready tasks that
+overlap, the older starts and the younger waits for it.
+
+An `after` task that ended `closed` no longer blocks, and the task that
+came after it is told, in a message with its first turn, that the other did
+not merge. The slot count is `[limits] workers`, or `settings.workers` when
+that is set to a number above zero, which takes effect on the next tick.
 
 When a worker finishes, saddle records the files its branch changed. If
 they overlap another open PR's files, the two are ordered oldest first and

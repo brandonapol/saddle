@@ -142,6 +142,9 @@ func end(ctx context.Context, s *store.Store, att store.Attempt, out driver.Outc
 		}
 		if out.Kind == driver.Quota {
 			p := store.Provider{Name: att.Provider, OutUntil: out.Reset * 1000, Detail: out.Detail}
+			if out.Reset == 0 { // the CLI gave no reset time
+				p.OutUntil = x.Now() + core.UnknownReset
+			}
 			if err := x.PutProvider(p); err != nil {
 				return err
 			}

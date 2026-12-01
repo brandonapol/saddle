@@ -18,10 +18,12 @@ const (
 	DoCloseDeadAttempt Do = "close_dead_attempt" // end an attempt whose wrapper died
 	DoCreateWorktree   Do = "create_worktree"    // make the task's branch and worktree, and store them on its row
 	DoPublish          Do = "publish"            // check, rebase, validate, push, open the PR
+	DoSetReason        Do = "set_reason"         // store why a ready task is not starting; Arg is the reason
+	DoProvidersOut     Do = "providers_out"      // record, once, that every provider is out; Arg is the first reset
 )
 
 // Dos is every action Plan may return.
-var Dos = []Do{DoStartTurn, DoCloseDeadAttempt, DoCreateWorktree, DoPublish}
+var Dos = []Do{DoStartTurn, DoCloseDeadAttempt, DoCreateWorktree, DoPublish, DoSetReason, DoProvidersOut}
 
 // Action is one thing the engine must do. It is data: Plan returns the same
 // action for as long as the stored state still calls for it, so applying
@@ -30,6 +32,7 @@ type Action struct {
 	Do      Do
 	Task    int64 // the task it is for; 0 when it is for none
 	Attempt int64 // the attempt to close, or the attempt whose wrapper never started
+	Arg     string
 	// Inputs is what the action was planned from. A failed action's retry
 	// backs off only while its inputs stay the same.
 	Inputs string
@@ -70,6 +73,9 @@ type ObservedTask struct {
 	Title    string
 	Since    int64  // when it entered its state and reason
 	Worktree string // "" until one was created and stored
+	Touches  []string
+	After    []int64
+	Route    RouteTask
 }
 
 // ObservedAttempt is an attempt with no outcome yet.
@@ -97,12 +103,17 @@ type ObservedPR struct {
 // turns, the forge and the time, as the engine read them for one tick.
 type Observation struct {
 	Now      int64          // Unix milliseconds: Plan reads no clock
-	Slots    int            // [limits] workers: how many workers may be working at once
+	Slots    int            // how many workers may be working at once: the workers setting, else [limits] workers
 	Config   string         // identifies the config: a change resets every backoff
 	Tasks    []ObservedTask // live tasks, oldest first
 	Attempts []ObservedAttempt
 	Retries  []ObservedRetry
 	PRs      []ObservedPR
+	// What the scheduler routes by, and the reset last recorded for every
+	// provider being out.
+	Providers []Provider
+	Routes    Routes
+	OutTold   string
 }
 
 // NotBefore is when a's retry is due, or 0 if it is not backing off: it
@@ -124,9 +135,9 @@ func wantsTurn(t ObservedTask) bool { return t.State == Working && t.Reason != "
 // finished. It returns at most one action per task. An action still backing
 // off is returned with After in the future.
 //
-// Until the scheduler (#971), a ready worker that is not held starts as soon
-// as a slot is free, oldest first. The orchestrator starts only when
-// something moved it to working.
+// Schedule says which ready tasks start. One that stays ready gets an action
+// only when its stored reason is not the scheduler's, so a task that waits
+// is written once and then left alone.
 func Plan(o Observation) []Action {
 	var out []Action
 	add := func(a Action, inputs ...any) {
@@ -135,12 +146,16 @@ func Plan(o Observation) []Action {
 		out = append(out, a)
 	}
 	tasks := map[int64]ObservedTask{}
-	slots := o.Slots
 	for _, t := range o.Tasks {
 		tasks[t.ID] = t
-		if t.State == Working && t.Role != Orchestrator {
-			slots--
-		}
+	}
+	starts, waits := map[int64]Start{}, false
+	for _, s := range Schedule(o.Tasks, o.Slots, o.Providers, o.Routes, o.Now) {
+		starts[s.Task] = s
+		waits = waits || s.Reason == "no_provider"
+	}
+	if all, reset := AllOut(o.Providers, o.Now); waits && all && fmt.Sprint(reset) != o.OutTold {
+		add(Action{Do: DoProvidersOut, Arg: fmt.Sprint(reset)}, reset)
 	}
 	has := map[int64]bool{} // tasks with an attempt that has not ended
 	for _, a := range o.Attempts {
@@ -163,9 +178,11 @@ func Plan(o Observation) []Action {
 			add(Action{Do: DoCreateWorktree, Task: t.ID}, t.Title)
 		case wantsTurn(t):
 			add(Action{Do: DoStartTurn, Task: t.ID}, t.Reason, t.Since)
-		case t.State == Ready && worker && !t.Held && slots > 0:
-			slots--
+		case t.State != Ready:
+		case starts[t.ID] == Start{Task: t.ID}:
 			add(Action{Do: DoStartTurn, Task: t.ID}, t.Reason, t.Since)
+		case starts[t.ID].Reason != "" && starts[t.ID].Reason != t.Reason:
+			add(Action{Do: DoSetReason, Task: t.ID, Arg: starts[t.ID].Reason}, starts[t.ID].Reason)
 		}
 	}
 	return out

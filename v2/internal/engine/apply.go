@@ -2,8 +2,10 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"strings"
+	"maps"
+	"slices"
 	"time"
 
 	"github.com/brandonapol/saddle/v2/internal/core"
@@ -33,6 +35,8 @@ var appliers = map[core.Do]applier{
 	core.DoCloseDeadAttempt: {(*Engine).closeDeadAttempt, time.Minute},
 	core.DoCreateWorktree:   {(*Engine).createWorktree, 30 * time.Minute}, // it runs [worktree] setup
 	core.DoPublish:          {(*Engine).publish, 30 * time.Minute},
+	core.DoSetReason:        {(*Engine).setReason, time.Minute},
+	core.DoProvidersOut:     {(*Engine).providersOut, time.Minute},
 	doObserveForge:          {(*Engine).observeForge, time.Minute},
 }
 
@@ -45,7 +49,10 @@ func (e *Engine) step(name string) {
 }
 
 // startTurn gives a ready task its slot and starts one turn for a working
-// task. What makes it safe to repeat: the slot is a transition, legal once;
+// task, on the provider core.Route chooses. A task no provider can take gets
+// no slot, and gives back the one it has. One routed away from its last
+// turn's provider keeps its worktree and starts a new session with its brief.
+// What makes it safe to repeat: the slot is a transition, legal once;
 // the attempt row is made only when the task has none without an outcome, in
 // the transaction that marks its messages delivered; and a wrapper is
 // started only for an attempt whose log shows none ever ran, under the log's
@@ -53,7 +60,10 @@ func (e *Engine) step(name string) {
 func (e *Engine) startTurn(ctx context.Context, a core.Action) error {
 	var attempt int64
 	var rs rules.Rules
-	var err error
+	snap, err := e.s.Snapshot(ctx, 0)
+	if err != nil {
+		return err
+	}
 	if e.o.Forge != nil { // without a forge there is no PR to have rules
 		if rs, err = e.rules(ctx); err != nil {
 			return err
@@ -61,16 +71,32 @@ func (e *Engine) startTurn(ctx context.Context, a core.Action) error {
 	}
 	err = e.s.Tx(ctx, func(x *store.Tx) error {
 		t, err := x.Task(a.Task)
-		if err != nil {
-			return err
+		ready := t.State == string(core.Ready)
+		if err != nil || (!ready && (t.State != string(core.Working) || t.Reason == "publishing")) {
+			return err // it moved on since the plan
 		}
-		if t.State == string(core.Ready) {
+		provider, model, why := core.Route(routeTask(snap, t), e.providers(snap), e.routes(), x.Now())
+		switch {
+		case provider == "" && ready && (t.Reason == "no_provider" || t.Held):
+			return errors.New(why) // the plan saw a provider this read does not
+		case provider == "" && ready:
+			_, _, err = x.Transition(a.Task, core.Event{Kind: core.Waiting, Arg: "no_provider"})
+			return err
+		case provider == "": // the transition a turn that met its quota makes: it gives the slot back
+			_, _, err = x.Transition(a.Task, core.Event{Kind: core.TurnEnded, Arg: "quota"})
+			return errors.Join(err, x.AddEvent(a.Task, "no_provider", why))
+		case ready:
 			if t, _, err = x.Transition(a.Task, core.Event{Kind: core.SlotGranted}); err != nil {
 				return err
 			}
-		}
-		if t.State != string(core.Working) || t.Reason == "publishing" {
-			return nil // it moved on since the plan
+			for _, id := range t.After { // one still live would have kept it ready
+				if dep, _ := x.Task(id); dep.State == string(core.Closed) {
+					body := fmt.Sprintf("%s (%s), which this task comes after, was closed without merging: its changes are not on the base branch.", dep.Name(), dep.Title)
+					if _, err := x.Send(store.Message{To: t.ID, Sender: "saddle", Dedup: "after:" + dep.Name(), Body: body}); err != nil {
+						return err
+					}
+				}
+			}
 		}
 		running, err := x.Running()
 		if err != nil {
@@ -85,7 +111,23 @@ func (e *Engine) startTurn(ctx context.Context, a core.Action) error {
 		if t.Role != core.Orchestrator && t.Worktree == "" {
 			return nil // CreateWorktree comes first
 		}
-		provider, model := e.route(t)
+		note := ""
+		if t.Provider != "" && t.Provider != provider {
+			note = fmt.Sprintf("You are taking over this task's branch from %s, which is out. The work so far is in this worktree: read `git log` and `git status` before you go on.", t.Provider)
+			t.Session = "" // the session was the other provider's: this turn gets the brief again
+		} else if t.Reason == "new" && t.Session != "" {
+			note = "Carry on with this task from where your last turn stopped."
+		}
+		if note != "" {
+			_, err = x.Send(store.Message{To: t.ID, Sender: "saddle", Body: note})
+		}
+		if err == nil && (t.Provider != provider || t.Model != model || t.Why != why) {
+			t.Provider, t.Model, t.Why = provider, model, why
+			err = x.PutTask(t, "routed", why)
+		}
+		if err != nil {
+			return err
+		}
 		if attempt, err = x.StartAttempt(store.Attempt{Task: a.Task, Provider: provider, Model: model}); err != nil {
 			return err
 		}
@@ -119,18 +161,53 @@ func (e *Engine) startTurn(ctx context.Context, a core.Action) error {
 	return err
 }
 
-// route picks the provider and model of a task's next turn. It stands in
-// for core.Route (#971): the task's own choice, else the first entry of
-// [route] standard, else claude.
-func (e *Engine) route(t store.Task) (provider, model string) {
-	if t.Provider != "" {
-		return t.Provider, t.Model
+// providers is what core.Route reads of each configured provider: its
+// config, its row in the providers table and the turns running on it.
+func (e *Engine) providers(snap store.Snapshot) []core.Provider {
+	var out []core.Provider
+	for _, name := range slices.Sorted(maps.Keys(e.o.Config.Providers)) {
+		c := e.o.Config.Providers[name]
+		p := core.Provider{Name: name, Capabilities: c.Capabilities, Verified: c.Verified}
+		for _, row := range snap.Providers {
+			if row.Name == name {
+				p.Out, p.OutUntil = !row.Available, row.OutUntil
+			}
+		}
+		for _, a := range snap.Running {
+			if a.Provider == name {
+				p.Turns++
+			}
+		}
+		out = append(out, p)
 	}
-	if standard := e.o.Config.Route.Standard; len(standard) > 0 {
-		provider, model, _ = strings.Cut(standard[0], ":")
-		return provider, model
-	}
-	return "claude", ""
+	return out
+}
+
+func (e *Engine) routes() core.Routes {
+	r := e.o.Config.Route
+	return core.Routes{"hard": r.Hard, "standard": r.Standard, "mechanical": r.Mechanical}
+}
+
+func routeTask(snap store.Snapshot, t store.Task) core.RouteTask {
+	return core.RouteTask{Difficulty: t.Difficulty, Needs: snap.Needs[t.Ticket], Provider: t.Provider, Model: t.Model, Why: t.Why}
+}
+
+// setReason stores why the scheduler left a ready task where it is.
+func (e *Engine) setReason(ctx context.Context, a core.Action) error {
+	return e.s.Tx(ctx, func(x *store.Tx) error {
+		t, err := x.Task(a.Task)
+		if err != nil || t.State != string(core.Ready) || t.Reason == a.Arg {
+			return err
+		}
+		_, _, err = x.Transition(a.Task, core.Event{Kind: core.Waiting, Arg: a.Arg})
+		return err
+	})
+}
+
+// providersOut records that every provider is out and when the first
+// returns, once per reset time: status and the TUI tell the owner from it.
+func (e *Engine) providersOut(ctx context.Context, a core.Action) error {
+	return e.s.Tx(ctx, func(x *store.Tx) error { return x.Set(store.ProvidersOut, a.Arg, "engine") })
 }
 
 // turnFlags is what the engine tells each turn's wrapper. It is the one

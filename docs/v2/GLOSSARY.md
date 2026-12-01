@@ -39,7 +39,8 @@ One meaning per word. This is the v2 vocabulary ([ARCHITECTURE.md](ARCHITECTURE.
   CLI gave one), `auth`, `crash`, `timeout` or `interrupted`. `ok` says the
   CLI ran and exited, not that the worker finished.
 - **provider**: whose CLI and quota a turn runs on: `claude`, `codex` or
-  `grok`. A provider is *available* or *out* (until a reset time).
+  `grok`. A provider is *available* or *out* (until a reset time, which is
+  an hour after a `quota` outcome that gave none).
 - **usage**: the tokens and dollars a provider's CLI reported in its
   stream, kept per minute, task, provider and model. An **estimate** is a
   cost priced from config because the CLI reported none.

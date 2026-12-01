@@ -402,6 +402,24 @@ func TestQuotaPutsTheProviderOutUntilItsReset(t *testing.T) {
 	}
 }
 
+// A quota outcome with no reset time puts the provider out for an hour.
+func TestQuotaWithNoResetPutsTheProviderOutForAnHour(t *testing.T) {
+	w := newWorld(t, "fake", fake.QuotaError(0))
+	before := time.Now().UnixMilli()
+	if err := w.run(context.Background(), nil); err != nil {
+		t.Fatal(err)
+	}
+	w.wantEnd(driver.Quota, "usage limit reached", core.Ready, "no_provider")
+	snap, err := w.s.Snapshot(context.Background(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := snap.Providers
+	if len(p) != 1 || p[0].Available || p[0].OutUntil < before+core.UnknownReset || p[0].OutUntil > time.Now().UnixMilli()+core.UnknownReset {
+		t.Errorf("providers = %+v, want fake out until an hour after the turn ended", p)
+	}
+}
+
 func TestATurnThatCannotStartStillEnds(t *testing.T) {
 	for provider, detail := range map[string]string{"nope": "no driver", "missing": "not-installed"} {
 		w := newWorld(t, provider, fake.Unfinished())
