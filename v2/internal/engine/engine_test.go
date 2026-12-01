@@ -430,8 +430,8 @@ func TestEngineTakesATaskFromReadyToFinish(t *testing.T) {
 		return err
 	})
 	snap := w.snap()
-	if r, _ := retry(snap, "publish:t1"); !strings.Contains(r.LastError, "#972") || r.NextAt != w.clock.Now().UnixMilli()+1000 {
-		t.Errorf("publish retry = %+v; want the stub's error, due in a second", r)
+	if r, _ := retry(snap, "publish:t1"); !strings.Contains(r.LastError, "publishing needs a forge") || r.NextAt != w.clock.Now().UnixMilli()+1000 {
+		t.Errorf("publish retry = %+v; want the error of an engine with no forge, due in a second", r)
 	}
 	if hb, ok := snap.Heartbeat(); !ok || hb.Build != "test" || hb.PID != os.Getpid() || hb.At != w.clock.Now().UnixMilli() {
 		t.Errorf("heartbeat = %+v, %v; want this engine's, at the clock's time", hb, ok)

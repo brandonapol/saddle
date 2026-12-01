@@ -155,7 +155,7 @@ In `internal/engine` and `internal/core/plan.go` (#968):
   the attempt with its messages in one transaction, and starts the wrapper
   only for an attempt whose log shows none ever ran. `CreateWorktree`
   calls `git.Repo.Create` and stores the result on the task's row, once.
-  `CloseDeadAttempt` is `turn.Alive`. `Publish` is #972.
+  `CloseDeadAttempt` is `turn.Alive`. `Publish` is under "Publishing".
 - **Adding an action** is a constant in `core.Dos`, a case in `core.Plan`,
   an apply function, and its row in the engine's `appliers` table. A test
   fails when an action has no apply function.
@@ -358,6 +358,33 @@ On `finish(done)` the engine, in the task's worktree:
 5. If auto-merge is on and the task isn't held, asks the forge to merge when
    ready (`gh pr merge --auto`, which joins the merge queue where the repo
    has one).
+
+Steps 1 to 4 are the `Publish` action (`engine/publish.go`):
+
+- **Before step 1** it refuses a worktree with uncommitted or untracked
+  work (`working: check`, with `git status`'s lines as the message): the
+  check and the push are of commits. The `finish` tool does not do this
+  itself, because it runs in a database transaction and calls no git. A
+  branch that changed no file is `closed: no_change`, here and again after
+  the rebase.
+- **A step that fails because of the branch** moves the task to `working`
+  with the reason (`check`, `conflict`, `rules`) and puts the message in
+  its inbox, in one transaction; nothing is pushed. Any other failure (git,
+  the forge, a check the machine killed or that ran out of disk) is the
+  action's error: it is retried with backoff and the worker hears nothing.
+- **The check** holds one of `[limits] checks` slots, each a flock on a
+  numbered file under the user's state directory
+  (`$XDG_STATE_HOME/saddle/checks`, else `~/.local/state/saddle/checks`),
+  shared by every repo's engine on the machine. A tree that passed is not
+  checked again: `settings` keeps a hash of the command and the tree for
+  the last 50 that passed.
+- **It can be cut short anywhere and run again.** A rebased branch rebases
+  to itself, pushing a pushed branch does nothing, and the PR is looked for
+  by its branch among the open PRs before one is opened, so a crash after
+  the PR was opened and before its number was stored opens no second one.
+  A task whose stored PR is no longer open gets no new PR.
+- **The rules reach the worker** as a message from saddle in its first
+  turn: `rules.Brief` and the number of the ticket its PR must close.
 
 ### Repo rules
 

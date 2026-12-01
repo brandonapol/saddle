@@ -40,6 +40,7 @@ type (
 		Check            string `toml:"check"`             // run before a push; "" = no check
 		Attribution      string `toml:"attribution"`       // "none", "allowed", or "" = from the repo's rules
 		CommitConvention string `toml:"commit_convention"` // a regex for commit subjects; "" = from the repo's rules
+		TitleConvention  string `toml:"title_convention"`  // a regex for PR titles; "" = from the repo's rules
 	}
 	Limits struct {
 		Workers int `toml:"workers"` // tasks working at once

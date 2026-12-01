@@ -11,6 +11,7 @@ base = "main"                          # the base branch
 #check = "make check"                  # run before a task's branch is pushed; unset = no check
 #attribution = "none"                  # "none" | "allowed"; unset = from the repo's rules (AGENTS.md, CLAUDE.md)
 #commit_convention = '^(feat|fix): .+' # a regex each commit subject must match; unset = from the repo's rules
+#title_convention = '^(feat|fix): .+'  # a regex each PR title must match; unset = from the repo's rules
 
 [limits]
 workers = 4                            # tasks working at once

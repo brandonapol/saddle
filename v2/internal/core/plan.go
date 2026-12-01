@@ -17,7 +17,7 @@ const (
 	DoStartTurn        Do = "start_turn"         // give a ready task its slot; start, or start again, a turn's wrapper
 	DoCloseDeadAttempt Do = "close_dead_attempt" // end an attempt whose wrapper died
 	DoCreateWorktree   Do = "create_worktree"    // make the task's branch and worktree, and store them on its row
-	DoPublish          Do = "publish"            // check, rebase, validate, push, open the PR (#972)
+	DoPublish          Do = "publish"            // check, rebase, validate, push, open the PR
 )
 
 // Dos is every action Plan may return.

@@ -26,11 +26,15 @@ type Options struct {
 	Exe      string      // the saddle binary whose `turn` runs a turn; this one when empty
 	Build    string      // this binary's build id
 	Repo     git.Repo    // where worktrees are made
-	Forge    forge.Forge // nil: there is no forge to observe
+	Forge    forge.Forge // nil: there is no forge to observe, and nothing is published
 
 	// Config is config.toml as it was when the engine started. The engine
-	// reads [limits] workers, [forge] interval, [turn] and [route] standard.
+	// reads [limits], [forge] interval, [turn], [route] standard, [repo] and
+	// [merge] method and fix_attempts.
 	Config config.Config
+	// CheckSlots is the directory of the machine's check slots; "" is
+	// saddle/checks under the user's state directory.
+	CheckSlots string
 
 	Wait  time.Duration // how long to wait for another engine to give up the lock
 	Clock turn.Clock    // nil is the real clock
@@ -66,10 +70,11 @@ type Engine struct {
 	logMu   sync.Mutex     // held to probe, start or close a turn: each takes the attempt log's lock
 	spawned map[int64]bool // attempts this engine has started a wrapper for
 
-	mu      sync.Mutex
-	busy    map[string]bool // lanes with an action in flight: one per task
-	prs     []core.ObservedPR
-	forgeAt int64 // when the forge was last read, Unix milliseconds
+	mu        sync.Mutex
+	busy      map[string]bool // lanes with an action in flight: one per task
+	prs       []core.ObservedPR
+	forgeAt   int64 // when the forge was last read, Unix milliseconds
+	rulesRead bool  // this engine has read the repo's rules from the forge
 }
 
 // Run is the engine: it takes the repo's lock, then observes, plans and

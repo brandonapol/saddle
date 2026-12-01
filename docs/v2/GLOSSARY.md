@@ -91,6 +91,8 @@ One meaning per word. This is the v2 vocabulary ([ARCHITECTURE.md](ARCHITECTURE.
 - **route**: choose a provider and model for a task from its difficulty.
 - **check**: the repo's own gate command (`make check`), run before a
   branch is pushed. CI's results are **checks** on the PR.
+- **check slot**: room for one running check on the machine, across every
+  repo: `[limits] checks` of them. Not a **slot**, which is a worker's.
 - **publish**: check, rebase onto base, validate against the repo's rules,
   push, open or update the PR.
 - **repo rules**: what the repo wrote down about PRs, commits and merging:
