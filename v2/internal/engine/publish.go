@@ -34,7 +34,7 @@ const (
 var machineKilled = regexp.MustCompile(`(?i)no space left on device|signal: killed|out of memory|cannot allocate memory`)
 
 // publish is the Publish action, steps 1 to 4 of "Publishing": check,
-// rebase, validate, push, open the PR. Asking the forge to merge is #973.
+// rebase, validate, push, open the PR. Asking the forge to merge is merge.go.
 //
 // A step that fails because of the branch sends the task back to its worker
 // with a message and the matching reason, in one transaction, and nothing
@@ -128,6 +128,7 @@ func (e *Engine) publish(ctx context.Context, a core.Action) error {
 		return err
 	}
 	e.step("pr opened")
+	defer e.forgeChanged() // the last read has no such PR, or its old head
 	return e.s.Tx(ctx, func(x *store.Tx) error {
 		_, _, err := x.Transition(t.ID, core.Event{Kind: core.Published, PR: n})
 		return stillPublishing(err)

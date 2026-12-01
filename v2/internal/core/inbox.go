@@ -46,6 +46,9 @@ type Notice struct {
 // the open questions, each from when it is theirs, and the tasks that are
 // blocked on something other than a question.
 func Notices(o Observation) (out []Notice) {
+	if o.Forge.BaseRed { // said once each time base goes red: the key goes when base is green
+		out = append(out, Notice{Key: "base_red", Text: "Base's checks are red: saddle asks for no merge and no update until they are green."})
+	}
 	tasks := map[int64]ObservedTask{}
 	for _, t := range o.Tasks {
 		tasks[t.ID] = t

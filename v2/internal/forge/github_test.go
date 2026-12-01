@@ -38,7 +38,7 @@ func (g *gh) run(_ context.Context, dir string, args ...string) ([]byte, error) 
 	}
 	answers := []struct{ marker, file string }{
 		{"pullRequests(", "open_prs.json"}, {"pullRequest(", "pr.json"}, {"issues(", "issues.json"},
-		{"issue(", "issue.json"}, {"defaultBranchRef", "repo.json"},
+		{"issue(", "issue.json"}, {"defaultBranchRef", "repo.json"}, {"rules/branches/", "rules_main.json"},
 	}
 	for _, a := range answers {
 		if strings.Contains(argv, a.marker) {
@@ -331,6 +331,7 @@ func TestArgumentsMatchTheTranscript(t *testing.T) {
 	step("CreatePR", err)
 	step("EditPR", g.EditPR(ctx, 1001, "new title", "new body"))
 	step("EnableAutoMerge", g.EnableAutoMerge(ctx, 1001, "c6b7259f", Squash))
+	step("Merge", g.Merge(ctx, 1001, "c6b7259f", Squash))
 	step("DisableAutoMerge", g.DisableAutoMerge(ctx, 1001))
 	step("UpdateBranch rebase", g.UpdateBranch(ctx, 1001, true))
 	step("UpdateBranch merge", g.UpdateBranch(ctx, 1001, false))

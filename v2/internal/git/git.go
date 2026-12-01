@@ -370,6 +370,33 @@ func (r Repo) Push(ctx context.Context, w Worktree) error {
 	return err
 }
 
+// Adopt fetches the task's branch from origin and puts the worktree on what
+// is there. After the forge updated the branch (UpdateBranch), or someone
+// pushed to it, origin has commits the worktree lacks, and Push would refuse
+// as ErrRemoteMoved. Commits that only the worktree has stay on top. It does
+// nothing when origin has nothing new, or no such branch.
+func (r Repo) Adopt(ctx context.Context, w Worktree) error {
+	ctx, cancel := r.deadline(ctx)
+	defer cancel()
+	remote := "refs/remotes/origin/" + w.Branch
+	fetchMu.Lock()
+	_, err := git(ctx, r.Dir, "fetch", "origin", "+refs/heads/"+w.Branch+":"+remote)
+	fetchMu.Unlock()
+	if err != nil {
+		if strings.Contains(err.Error(), "couldn't find remote ref") {
+			return nil
+		}
+		return err
+	}
+	if _, err := git(ctx, w.Dir, "merge-base", "--is-ancestor", remote, "HEAD"); err == nil {
+		return nil
+	}
+	if _, err = git(ctx, w.Dir, "rebase", "--autostash", remote); err != nil {
+		_, _ = git(context.WithoutCancel(ctx), w.Dir, "rebase", "--abort")
+	}
+	return err
+}
+
 // Remove deletes the task's worktree, with anything uncommitted in it, and
 // its local branch. Either may already be gone. The branch on origin is the
 // forge's to delete.

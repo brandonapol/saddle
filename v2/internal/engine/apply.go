@@ -10,6 +10,7 @@ import (
 
 	"github.com/brandonapol/saddle/v2/internal/core"
 	"github.com/brandonapol/saddle/v2/internal/driver"
+	"github.com/brandonapol/saddle/v2/internal/git"
 	"github.com/brandonapol/saddle/v2/internal/rules"
 	"github.com/brandonapol/saddle/v2/internal/store"
 	"github.com/brandonapol/saddle/v2/internal/turn"
@@ -41,6 +42,10 @@ var appliers = map[core.Do]applier{
 	core.DoDeliver:          {(*Engine).deliver, time.Minute},
 	core.DoInterrupt:        {(*Engine).interrupt, time.Minute},
 	core.DoNotifyOwner:      {(*Engine).notifyOwner, time.Minute},
+	core.DoObservePR:        {(*Engine).observePR, 5 * time.Minute},
+	core.DoRequestMerge:     {(*Engine).askForge, time.Minute},
+	core.DoCancelMerge:      {(*Engine).askForge, time.Minute},
+	core.DoUpdateBranch:     {(*Engine).askForge, time.Minute},
 	doObserveForge:          {(*Engine).observeForge, time.Minute},
 }
 
@@ -65,6 +70,7 @@ func (e *Engine) startTurn(ctx context.Context, a core.Action) error {
 	var attempt int64
 	var role, provider string // of the turn to start, for its flags
 	var rs rules.Rules
+	var t store.Task
 	snap, err := e.s.Snapshot(ctx, 0)
 	if err != nil {
 		return err
@@ -75,7 +81,8 @@ func (e *Engine) startTurn(ctx context.Context, a core.Action) error {
 		}
 	}
 	err = e.s.Tx(ctx, func(x *store.Tx) error {
-		t, err := x.Task(a.Task)
+		var err error
+		t, err = x.Task(a.Task)
 		ready := t.State == string(core.Ready)
 		if err != nil || (!ready && (t.State != string(core.Working) || t.Reason == "publishing")) {
 			return err // it moved on since the plan
@@ -159,6 +166,13 @@ func (e *Engine) startTurn(ctx context.Context, a core.Action) error {
 		return err
 	}
 	e.step("attempt recorded")
+	// A task with a PR takes its turn on what origin has: the forge may have
+	// rebased the branch (UpdateBranch) since the worktree last saw it.
+	if t.PR != 0 && t.Worktree != "" {
+		if err := e.repo().Adopt(ctx, git.Worktree{Branch: t.Branch, Dir: t.Worktree}); err != nil {
+			return err
+		}
+	}
 	e.logMu.Lock()
 	defer e.logMu.Unlock()
 	if alive, started := probe(turn.LogPath(e.o.StateDir, a.Task, attempt)); alive || started {
@@ -300,24 +314,6 @@ func (e *Engine) createWorktree(ctx context.Context, a core.Action) error {
 	return err
 }
 
-// observeForge reads every open PR on saddle's branches in one request. The
-// result is kept in memory only: the forge owns these facts, and a new
-// engine reads them again.
-func (e *Engine) observeForge(ctx context.Context, _ core.Action) error {
-	prs, err := e.o.Forge.OpenPRs(ctx)
-	if err != nil {
-		return err
-	}
-	observed := make([]core.ObservedPR, len(prs))
-	for i, pr := range prs {
-		observed[i] = core.ObservedPR{Number: pr.Number, Branch: pr.Head, HeadSHA: pr.HeadSHA}
-	}
-	e.mu.Lock()
-	e.prs, e.forgeAt = observed, e.o.Clock.Now().UnixMilli()
-	e.mu.Unlock()
-	return nil
-}
-
 // forgeRead is the action that reads the forge, due once per forge
 // interval: four times longer when no task is live or the forge's rate
 // limit is low, and later still while a failed read backs off.
@@ -328,7 +324,7 @@ func (e *Engine) forgeRead(o core.Observation) core.Action {
 	}
 	a := core.Action{Do: doObserveForge, Inputs: e.config}
 	e.mu.Lock()
-	a.After = max(e.forgeAt+every.Milliseconds(), o.NotBefore(a))
+	a.After = max(e.read.At+every.Milliseconds(), o.NotBefore(a))
 	e.mu.Unlock()
 	return a
 }

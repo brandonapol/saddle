@@ -337,7 +337,7 @@ func TestScriptedFailuresLogsBaseAndRate(t *testing.T) {
 func TestMergedByHand(t *testing.T) {
 	f := New(protected())
 	n := open(t, f, "saddle/t1")
-	f.Merge(n)
+	f.MergeByHand(n)
 	if pr := get(t, f, n); pr.State != forge.Merged {
 		t.Errorf("merged by hand: %+v", pr)
 	}

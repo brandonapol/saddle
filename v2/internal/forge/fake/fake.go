@@ -91,8 +91,8 @@ func (f *Forge) SetReview(n int64, r forge.Review) { f.script(func() { f.prs[n].
 // Push records a push to a PR's branch: a new head, and CI starts again.
 func (f *Forge) Push(n int64, sha string) { f.script(func() { f.newHead(f.prs[n], sha) }) }
 
-// Merge merges a PR by hand, whatever the rules say.
-func (f *Forge) Merge(n int64) { f.script(func() { f.merge(f.prs[n]) }) }
+// MergeByHand merges a PR as an admin would, whatever the rules say.
+func (f *Forge) MergeByHand(n int64) { f.script(func() { f.merge(f.prs[n]) }) }
 
 // Close closes a PR without merging it.
 func (f *Forge) Close(n int64) { f.script(func() { f.prs[n].State = forge.Closed }) }
@@ -195,7 +195,6 @@ func (f *Forge) open() []*forge.PR {
 // A merge queue brings a PR up to date itself; without one, a PR that is
 // behind waits.
 func (f *Forge) settle() {
-	s := f.settings
 	for _, pr := range f.open() {
 		if f.Heads != nil {
 			if sha := f.Heads(pr.Head); sha != "" && sha != f.seen[pr.Number] {
@@ -203,11 +202,17 @@ func (f *Forge) settle() {
 				f.newHead(pr, sha)
 			}
 		}
-		if pr.AutoMerge && !pr.Draft && pr.Mergeable != forge.Conflicting && forge.Rollup(pr.Checks, true) == forge.Passed &&
-			(s.Reviews == 0 || pr.Review == forge.Approved) && (s.MergeQueue || !pr.Behind) {
+		if pr.AutoMerge && f.mergeable(pr) {
 			f.merge(pr)
 		}
 	}
+}
+
+// mergeable reports whether the repo's rules let a PR merge now.
+func (f *Forge) mergeable(pr *forge.PR) bool {
+	s := f.settings
+	return !pr.Draft && pr.Mergeable != forge.Conflicting && forge.Rollup(pr.Checks, true) == forge.Passed &&
+		(s.Reviews == 0 || pr.Review == forge.Approved) && (s.MergeQueue || !pr.Behind)
 }
 
 // call runs one forge method: under the lock, recorded, failing as scripted,
@@ -305,6 +310,24 @@ func (f *Forge) EnableAutoMerge(_ context.Context, n int64, headSHA string, meth
 			return fmt.Errorf("PR #%d: the repo does not allow %s merges", n, method)
 		}
 		pr.AutoMerge, pr.InQueue = true, s.MergeQueue
+		return nil
+	}, headSHA, method)
+}
+
+// Merge merges at once what the repo's rules allow and refuses the rest. A
+// repo that requires no checks lets a PR with a red check through, as
+// GitHub does: waiting for the checks is then the caller's business.
+func (f *Forge) Merge(_ context.Context, n int64, headSHA string, method forge.Method) error {
+	return f.change("Merge", n, func(pr *forge.PR) error {
+		switch {
+		case headSHA != pr.HeadSHA:
+			return fmt.Errorf("PR #%d: head is %s, not %s", n, pr.HeadSHA, headSHA)
+		case !slices.Contains(f.settings.Methods, method):
+			return fmt.Errorf("PR #%d: the repo does not allow %s merges", n, method)
+		case !f.mergeable(pr):
+			return fmt.Errorf("PR #%d: the repo's rules are not met", n)
+		}
+		f.merge(pr)
 		return nil
 	}, headSHA, method)
 }

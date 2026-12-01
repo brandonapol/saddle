@@ -155,7 +155,9 @@ In `internal/engine` and `internal/core/plan.go` (#968):
   the attempt with its messages in one transaction, and starts the wrapper
   only for an attempt whose log shows none ever ran. `CreateWorktree`
   calls `git.Repo.Create` and stores the result on the task's row, once.
-  `CloseDeadAttempt` is `turn.Alive`. `Publish` is under "Publishing".
+  `CloseDeadAttempt` is `turn.Alive`. `Publish` is under "Publishing";
+  `ObservePR`, `RequestMerge`, `CancelMerge` and `UpdateBranch` are under
+  "Keeping PRs moving".
 - **The inbox's actions** (#970). `Deliver` sends a blocked or published
   task that has undelivered messages back to work, with the `message`
   event; `StartTurn` then gives them to its turn. `Interrupt` sends SIGTERM
@@ -466,7 +468,7 @@ On `finish(done)` the engine, in the task's worktree:
 4. Pushes with `--force-with-lease` and opens the PR, or updates it.
 5. If auto-merge is on and the task isn't held, asks the forge to merge when
    ready (`gh pr merge --auto`, which joins the merge queue where the repo
-   has one).
+   has one). Where base requires no checks, see "Asking for the merge".
 
 Steps 1 to 4 are the `Publish` action (`engine/publish.go`):
 
@@ -499,7 +501,7 @@ Steps 1 to 4 are the `Publish` action (`engine/publish.go`):
 
 `rules.Load` reads, once per engine start and when the files change: the PR
 template, the merge methods the repo allows and its squash title and message
-settings, required checks and reviews from branch protection, the commit
+settings, required checks and reviews from branch protection and rulesets, the commit
 convention if the repo declares one, and the attribution rule (from
 `AGENTS.md` or config). They reach the worker in its brief, and
 `rules.Validate` checks the result deterministically: every template heading
@@ -513,23 +515,70 @@ in `pr_open: review` and the TUI lists it under "needs you".
 
 ### Keeping PRs moving
 
-Each tick the engine reads every open saddle PR in one forge query and, for
-each `pr_open` task:
+Each forge interval the engine reads every open saddle PR in one forge
+query, with base's own checks and, from git, the files each branch changed
+(`engine/merge.go`). `core.Plan` decides from that read alone
+(`core/merge.go`), for each task with a PR:
 
-- **Merged**: the task is `merged`; its worktree and local branch are removed.
-- **Closed unmerged**: `closed: pr_closed`.
-- **Red required check**: `working: ci`, with the failing checks and a log
-  excerpt as the message. Checks named in `[ci] flaky` are rerun once first.
+- **No longer open**: the PR is read by itself. **Merged**: the task's
+  worktree and local branch are removed, then the task is `merged`
+  (`tickets.Sync` closes the ticket's issue if the forge did not). **Closed
+  unmerged**: `closed: pr_closed`.
 - **Conflicting**: `working: conflict`.
+- **A red check that counts**: `working: ci`, with the failing checks and a
+  log excerpt as the message. Checks named in `[ci] flaky` are rerun once
+  first.
+- **Checks running**: `pr_open: checks`. **Green**: `pr_open: review` while
+  a person must act (a required review, a draft, or automerge is off and
+  the merge is the owner's), else `pr_open: queue`: it waits for the forge,
+  for its turn, or for an older PR.
 - **Behind main and the repo requires up to date**: the oldest green PR only
-  is updated (`gh pr update-branch --rebase`). Updating one at a time avoids
-  re-running CI on every PR each time main moves. With a merge queue the
-  forge does this and saddle does nothing.
+  is updated (`gh pr update-branch --rebase`), and no other until that one
+  merges or goes red. Updating one at a time avoids re-running CI on every
+  PR each time main moves. With a merge queue the forge does this and
+  saddle does nothing.
+- **Its files overlap an older open saddle PR**: no merge is asked for
+  until the older one has merged or closed.
+
+Which checks count is `[ci] required`: the names it lists (one that has
+not reported yet is pending), else the checks the forge requires, from
+classic branch protection and from rulesets, else, where the forge requires
+none, every check on the PR. `[ci] required = "forge"` means only what the
+forge requires, even when that is nothing.
+
+#### Asking for the merge
+
+Saddle never merges by itself, never uses `--admin` and never posts a
+status. With automerge on and the task not held it asks the forge, in one
+of three ways:
+
+- **The forge requires checks**: auto-merge is asked for as soon as the PR
+  is open, with the PR's head and `rules.MergeMethod`. The forge holds the
+  PR until its rules are met.
+- **A merge queue**: the same request queues the PR. Saddle updates nothing.
+- **Base requires no checks** (and `[ci] required` is not `"forge"`):
+  auto-merge would merge at once, before CI ran. Saddle waits until every
+  check that counts has passed on two reads in a row (one read can fall
+  between two jobs of one CI run), then asks for a plain merge of that
+  head. A PR on which no check ever reports waits: a repo with no CI at all
+  sets `[ci] required = "forge"`.
+
+Turning automerge off, or `hold`, takes an auto-merge request back.
+
+Nothing is remembered about what saddle asked or expected. Each action that
+changes the forge, publishing included, forgets the last read; the forge is
+read again at once and nothing is decided about any PR until it has been.
+A PR someone merges, closes, retargets or pushes to by hand is what the
+next read sees. A task with a PR starts each turn by taking its branch from
+origin (`git.Repo.Adopt`), so a branch the forge rebased, or someone pushed
+to, is what the worker fixes and what the next push replaces.
 
 After `[merge] fix_attempts` (default 2) fixes on the same PR the task is
 `blocked: gave_up`, the PR gets `needs-human`, and the owner is told once.
-`saddle retry` or removing the label resets it. If main's own required
-checks are red, saddle starts no fixes and says so once.
+`saddle retry` or removing the label resets it. While the checks that count
+are red on main itself, saddle asks for no merge and no update, and tells
+the owner once (a notice, as for a blocked task); it resumes by itself when
+main is green.
 
 ### What this does about merge conflicts
 
