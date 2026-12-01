@@ -100,7 +100,10 @@ A reviewer can check code against these.
   session leader, so it outlives an engine restart. It writes the CLI's
   stream to the attempt's log, normalises it, and records the outcome in the
   database itself. It holds a flock on its log for as long as it runs: the
-  engine learns that a turn died by taking that lock.
+  engine learns that a turn died by taking that lock. The CLI leads its own
+  process group, which the wrapper kills when the turn ends, so nothing an
+  agent left in the background survives it. The files a driver asks for go
+  in the attempt's directory beside the log, `logs/<task>/<attempt>/`.
 - **`saddle mcp`** is a stdio MCP server started by an agent CLI. It reads
   its role and task from env and works on the database directly.
 - **`saddle up`** is the TUI: a reader with a few row writes.

@@ -36,7 +36,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) > 0 && args[0] == "up" {
 		return up(args[1:], stderr)
 	}
-	fmt.Fprintln(stderr, "usage: saddle2 version | states | up [--trace file]")
+	if len(args) > 0 && args[0] == "turn" {
+		return runTurn(args[1:], stderr)
+	}
+	fmt.Fprintln(stderr, "usage: saddle2 version | states | up [--trace file] | turn <attempt>")
 	fmt.Fprintln(stderr, "Saddle v2 is under construction: see docs/v2/ARCHITECTURE.md.")
 	return 2
 }

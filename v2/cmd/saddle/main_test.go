@@ -27,6 +27,15 @@ func TestUnknownCommandSaysWhatToRun(t *testing.T) {
 	}
 }
 
+func TestTurnNeedsAnAttempt(t *testing.T) {
+	for _, args := range [][]string{{"turn"}, {"turn", "t14"}, {"turn", "-no-such-flag", "1"}} {
+		var out, errb bytes.Buffer
+		if code := run(args, &out, &errb); code != 2 || errb.Len() == 0 {
+			t.Errorf("%q: exit %d, stderr %q; want 2 and the usage", args, code, errb.String())
+		}
+	}
+}
+
 func TestStatesPrintsTheTransitionTable(t *testing.T) {
 	var out, errb bytes.Buffer
 	if code := run([]string{"states"}, &out, &errb); code != 0 {
