@@ -96,6 +96,21 @@ One meaning per word. This is the v2 vocabulary ([ARCHITECTURE.md](ARCHITECTURE.
 - **budget**: a limit past which no new turn starts.
 - **pause**: start no turns; running ones finish.
 
+## The TUI
+
+- **snapshot**: everything the TUI and `status` show, read from the
+  database in one transaction. It is a value: nothing in it changes after
+  it is read. The TUI draws only from the latest one.
+- **pane**: one region of the TUI's screen, such as the task list or a
+  log. Under 80 columns one pane shows at a time.
+- **frame**: one drawing of the whole screen.
+- **render budget**: the most operations (frames, calls into the store,
+  rows and log lines drawn) one event in the TUI may cost. Tests check it
+  by counting, never by timing. Not "budget" alone, which is the limit on
+  turns.
+- **trace**: the per-frame timings `saddle up --trace <file>` writes, for
+  measuring a real run.
+
 ## Task states
 
 A task is in exactly one state, with a reason.
