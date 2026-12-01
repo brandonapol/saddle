@@ -80,6 +80,9 @@ func (e *Engine) startTurn(ctx context.Context, a core.Action) error {
 		if err != nil || (!ready && (t.State != string(core.Working) || t.Reason == "publishing")) {
 			return err // it moved on since the plan
 		}
+		if _, attached, err := x.Attached(a.Task); err != nil || attached {
+			return err // a human attached since the plan: the turn waits
+		}
 		role = t.Role
 		var model, why string
 		provider, model, why = core.Route(routeTask(snap, t), e.providers(snap), e.routes(), x.Now())

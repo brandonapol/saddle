@@ -70,6 +70,11 @@ func (d Driver) Start(t driver.Turn) driver.Cmd { return d.cmd(t) }
 // where exec reads them for both.
 func (d Driver) Resume(t driver.Turn, session string) driver.Cmd { return d.cmd(t, "resume", session) }
 
+// Attach is `codex resume <id>`: the interactive CLI on a recorded session.
+func (d Driver) Attach(session string) driver.Cmd {
+	return driver.Cmd{Argv: []string{d.bin(), "resume", session}}
+}
+
 // cmd builds a turn. The sandbox must be named: exec's default is read-only.
 // Codex has no allow and deny lists, so Turn.Allow and Turn.Deny are not
 // used: the sandbox is what holds an unattended turn.

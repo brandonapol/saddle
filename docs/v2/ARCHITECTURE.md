@@ -264,7 +264,11 @@ only those six events, one `end` at most and nothing after it.
   `--interrupt`, which stops the turn and resumes the session with it.
 - **`saddle attach <task>`** suspends the TUI and opens the real CLI on the
   task's session in its worktree, for a human. Saddle starts no turn for a
-  task while someone is attached.
+  task while someone is attached. The marker is a settings row,
+  `attached.t<id>`, holding the attaching process's pid and start time: it
+  counts only while that process lives, so one left by a dead attach is
+  ignored. A running turn is interrupted first, once the human agrees, and
+  messages sent meanwhile wait in the inbox for the turn after the attach.
 - **Permissions are decided before the turn.** Workers may edit and run
   commands inside their worktree and may not push. The orchestrator may run
   read-only git and `gh`, and may not edit files. Each driver says how its

@@ -176,6 +176,12 @@ func (d Driver) Start(t driver.Turn) driver.Cmd { return d.cmd(t, "") }
 // Resume plays the script with its session events carrying session.
 func (d Driver) Resume(t driver.Turn, session string) driver.Cmd { return d.cmd(t, session) }
 
+// Attach is the fake CLI in interactive mode: it reads what is typed until
+// its input ends.
+func (d Driver) Attach(session string) driver.Cmd {
+	return driver.Cmd{Argv: []string{d.Bin, "--attach", session}}
+}
+
 func (d Driver) cmd(t driver.Turn, session string) driver.Cmd {
 	steps := d.Script
 	var fromPrompt Script

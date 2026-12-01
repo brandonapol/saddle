@@ -80,6 +80,8 @@ type ObservedTask struct {
 
 	Pending   int64 // the id of its newest undelivered message; 0 if it has none
 	Interrupt bool  // one of them asks for the running turn to be stopped
+
+	Attached bool // a human is attached to its session: no turn starts
 }
 
 // ObservedAttempt is an attempt with no outcome yet.
@@ -173,9 +175,9 @@ func Plan(o Observation) []Action {
 	for _, a := range o.Attempts {
 		has[a.Task] = true
 		switch t := tasks[a.Task]; {
-		case a.Alive && t.Interrupt:
+		case a.Alive && t.Interrupt && !t.Attached: // attach stops the turn itself
 			add(Action{Do: DoInterrupt, Task: a.Task, Attempt: a.ID}, a.ID)
-		case a.Alive:
+		case a.Alive, !a.Started && t.Attached: // an attached task's turn waits
 		case !a.Started && wantsTurn(t): // the engine died before it started the wrapper
 			add(Action{Do: DoStartTurn, Task: a.Task, Attempt: a.ID}, t.Reason, t.Since)
 		default:
@@ -187,12 +189,13 @@ func Plan(o Observation) []Action {
 		do, mail := inbox(t)
 		switch {
 		case has[t.ID]: // nothing more for it until that attempt ends
-		case mail:
+		case mail && !t.Attached:
 			add(Action{Do: do, Task: t.ID}, t.Reason, t.Since)
 		case t.State == Working && t.Reason == "publishing":
 			add(Action{Do: DoPublish, Task: t.ID}, t.Since)
 		case wantsTurn(t) && worker && t.Worktree == "":
 			add(Action{Do: DoCreateWorktree, Task: t.ID}, t.Title)
+		case t.Attached: // a human has its session, and its messages wait
 		case wantsTurn(t):
 			add(Action{Do: DoStartTurn, Task: t.ID}, t.Reason, t.Since)
 		case t.State != Ready:

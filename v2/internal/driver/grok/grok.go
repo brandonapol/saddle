@@ -78,6 +78,11 @@ func (d Driver) Start(t driver.Turn) driver.Cmd { return d.cmd(t, "") }
 // Resume is the command for a later turn of the session with this id.
 func (d Driver) Resume(t driver.Turn, session string) driver.Cmd { return d.cmd(t, session) }
 
+// Attach is `grok -r <id>`, which carries on under the same id.
+func (d Driver) Attach(session string) driver.Cmd {
+	return driver.Cmd{Argv: []string{d.bin(), "-r", session}}
+}
+
 // cmd builds one turn. The prompt goes in on stdin, which a bare -p reads.
 func (d Driver) cmd(t driver.Turn, session string) driver.Cmd {
 	c := driver.Cmd{
