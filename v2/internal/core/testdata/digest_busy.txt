@@ -1,0 +1,23 @@
+## Saddle digest
+This is saddle's state now, read from its database. Trust it over what you remember: you may be a new session taking over, and a message below may be one an earlier turn was cut short on, so check here before you act on it twice.
+Modes: automerge off, autopilot on, infinite off, pause off.
+Budget: Autopilot has made 5 tasks since the budget was set or it was turned on, the budget: it makes no more. `saddle2 mode budget.tasks <more>` or `saddle2 mode budget.tasks off` resumes: nothing else is needed.
+Slots: 1 of 3 working. Providers out: codex (back in 42m), grok.
+Live tasks, 6:
+- t2 working: new for 12m on claude: Add a retry to the forge client
+- t3 ready: after:t2 for 10m: Use the retry in the ticket sync
+- t4 pr_open: checks for 3m on codex, PR #12: Fix the flaky snapshot test
+- t5 blocked: question for 1m on claude: Rename the --state flag and its docs
+- t6 ready: held for 5h: Drop the v1 importer
+- t7 blocked: gave_up for 2h: A very long title A very long title A very long title A ver…
+Open questions, 3:
+- question 3 from t5, 1m ago, yours to answer or to pass on with ask_owner: Keep --state as an alias, or remove it?
+- question 2 from t7, 2h ago, the owner's now, and still yours to answer: Which of the two APIs?
+- question 1 from t1, 8h ago, you asked the owner: May I turn automerge on?
+Changed since your last turn started, 14m ago:
+- t2 working: new, 12m ago: Add a retry to the forge client
+- t3 ready: after:t2, 10m ago: Use the retry in the ticket sync
+- t8 merged, 7m ago: Add the usage command
+- t9 closed: no_change, 4m ago: Tidy go.mod
+- t4 pr_open: checks, 3m ago: Fix the flaky snapshot test
+- t5 blocked: question, 1m ago: Rename the --state flag and its docs

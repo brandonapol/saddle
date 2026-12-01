@@ -54,7 +54,7 @@ const (
 		FROM tasks t CROSS JOIN attempts a ON a.task = t.id WHERE t.state NOT IN ('merged','closed')
 		GROUP BY t.id ORDER BY t.id LIMIT ?`
 	chatQuery = `SELECT id, to_task, sender, kind, dedup, body, created FROM inbox
-		WHERE to_task = ? ORDER BY id DESC LIMIT ?`
+		WHERE to_task = ? AND kind <> 'digest' ORDER BY id DESC LIMIT ?`
 	usageQuery = `SELECT minute, provider, SUM(tokens_in), SUM(tokens_out), SUM(cost) FROM usage
 		WHERE minute >= ? GROUP BY minute, provider ORDER BY minute DESC LIMIT ?`
 )

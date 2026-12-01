@@ -122,6 +122,7 @@ type Observation struct {
 	Forge     ForgeRead // the last read of the forge
 	Automerge bool      // the automerge setting: saddle asks the forge to merge
 	Modes     Modes     // the mode settings and budgets
+	Connected int64     // until when the owner's own session has the orchestrator's inbox: settings.connected
 
 	Loops      []Loop // active, oldest first
 	BaseChecks string // the base.checks setting, green, red or pending: the checks on base's head; "" is not known yet
@@ -151,7 +152,9 @@ func wantsTurn(t ObservedTask) bool { return t.State == Working && t.Reason != "
 // is written once and then left alone.
 //
 // A task with undelivered messages and no turn gets one (#970): a blocked or
-// published task goes back to work, and the orchestrator is woken.
+// published task goes back to work, and the orchestrator is woken. Messages
+// that arrive during its turn are one wake when it ends, and a wake waits
+// while the owner's own session is there to take them with wait (#978).
 // While pause is on or the time budget has passed no turn is started.
 func Plan(o Observation) []Action {
 	var out []Action
@@ -192,7 +195,8 @@ func Plan(o Observation) []Action {
 		switch {
 		case has[t.ID]: // nothing more for it until that attempt ends
 		case mail && !t.Attached:
-			add(Action{Do: do, Task: t.ID}, t.Reason, t.Since)
+			wake := map[bool]int64{true: o.Connected}[do == DoStartTurn] // not while the owner's own session has the inbox
+			add(Action{Do: do, Task: t.ID, After: wake}, t.Reason, t.Since)
 		case prs[t.ID].Do != "":
 			add(prs[t.ID], prs[t.ID].Do, prs[t.ID].Arg, prs[t.ID].Inputs)
 		case t.State == Working && t.Reason == "publishing":

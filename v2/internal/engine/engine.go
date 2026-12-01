@@ -308,9 +308,7 @@ func (e *Engine) observe(snap store.Snapshot, now int64) core.Observation {
 		o.Slots = n
 	}
 	for _, t := range snap.Live {
-		o.Tasks = append(o.Tasks, core.ObservedTask{ID: t.ID, Title: t.Title, Since: t.Since, Worktree: t.Worktree,
-			Touches: t.Touches, After: t.After, Route: routeTask(snap, t), Attached: snap.Attached(t.ID),
-			Task: core.Task{Role: t.Role, State: core.State(t.State), Reason: t.Reason, FixAttempts: t.FixAttempts, Held: t.Held, PR: t.PR}})
+		o.Tasks = append(o.Tasks, e.observedTask(snap, t))
 	}
 	e.logMu.Lock()
 	for _, a := range snap.Running {

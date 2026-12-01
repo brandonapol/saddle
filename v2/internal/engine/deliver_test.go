@@ -77,7 +77,9 @@ func (w *world) turns(task int64) (out []string) {
 			}
 			var said []string
 			for _, m := range msgs {
-				said = append(said, m.Sender+": "+strings.ReplaceAll(m.Body, core.Unfinished, "UNFINISHED"))
+				if m.Kind != core.DigestKind { // every orchestrator turn has one: orchestrator_test.go reads them
+					said = append(said, m.Sender+": "+strings.ReplaceAll(m.Body, core.Unfinished, "UNFINISHED"))
+				}
 			}
 			out = append(out, a.Outcome+"["+strings.Join(said, " | ")+"]")
 		}

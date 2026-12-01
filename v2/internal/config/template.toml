@@ -62,6 +62,10 @@ escalate_after = "10m"                 # a worker's question the orchestrator ha
 #standard = ["claude:sonnet", "grok", "codex:sol"]
 #mechanical = ["codex:luna", "grok", "claude:haiku"]
 
+[orchestrator]                         # unset = routed like a standard task, and it stays where its session is
+#provider = "claude"                   # tried first for each orchestrator turn; while it is out the next in [route] standard takes over from the digest
+#model = "sonnet"                      # that provider's model; unset = its CLI's default
+
 [providers.claude]                     # one table per provider; claude, codex and grok exist without one
 window = "5h"                          # the length of the provider's quota period
 #budget = 50.0                         # dollars of usage one quota period allows

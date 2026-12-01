@@ -35,6 +35,7 @@ func (e *Engine) observeInbox(o *core.Observation, snap store.Snapshot) {
 	}
 	n := e.cfg().Notify
 	o.EscalateAfter, o.Notify = e.cfg().Questions.EscalateAfter.Milliseconds(), n.Desktop || n.Webhook != ""
+	o.Connected, _ = strconv.ParseInt(snap.Settings[store.Connected].Value, 10, 64)
 	o.Notified = map[string]bool{}
 	for _, key := range strings.Fields(snap.Settings[notified].Value) {
 		o.Notified[key] = true

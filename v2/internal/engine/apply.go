@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/brandonapol/saddle/v2/internal/core"
@@ -86,6 +87,10 @@ func (e *Engine) startTurn(ctx context.Context, a core.Action) error {
 			return err
 		}
 	}
+	obs, err := e.observed(ctx, snap, time.UnixMilli(snap.At)) // read here, not in the transaction: it takes the log lock
+	if err != nil {
+		return err
+	}
 	err = e.s.Tx(ctx, func(x *store.Tx) error {
 		var err error
 		t, err = x.Task(a.Task)
@@ -98,7 +103,7 @@ func (e *Engine) startTurn(ctx context.Context, a core.Action) error {
 		}
 		role, worktree = t.Role, t.Worktree
 		var model, why string
-		provider, model, why = core.Route(routeTask(snap, t), e.providers(snap), e.routes(), x.Now())
+		provider, model, why = core.Route(e.routeTask(snap, t), e.providers(snap), e.routes(), x.Now())
 		switch {
 		case provider == "" && ready && (t.Reason == "no_provider" || t.Held):
 			return errors.New(why) // the plan saw a provider this read does not
@@ -134,11 +139,16 @@ func (e *Engine) startTurn(ctx context.Context, a core.Action) error {
 		if t.Role != core.Orchestrator && t.Worktree == "" {
 			return nil // CreateWorktree comes first
 		}
-		note := ""
+		note, prompt, orchestrator := "", t.Prompt, t.Role == core.Orchestrator
+		if orchestrator { // its brief is this build's, and its digest says where things stand
+			prompt = e.orchestratorBrief(rs)
+		}
 		if t.Provider != "" && t.Provider != provider {
-			note = fmt.Sprintf("You are taking over this task's branch from %s, which is out. The work so far is in this worktree: read `git log` and `git status` before you go on.", t.Provider)
 			t.Session = "" // the session was the other provider's: this turn gets the brief again
-		} else if t.Reason == "new" && t.Session != "" && t.Role != core.Orchestrator { // a woken orchestrator has its messages
+			if !orchestrator {
+				note = fmt.Sprintf("You are taking over this task's branch from %s, which is out. The work so far is in this worktree: read `git log` and `git status` before you go on.", t.Provider)
+			}
+		} else if t.Reason == "new" && t.Session != "" && !orchestrator { // a woken orchestrator has its messages
 			note = "Carry on with this task from where your last turn stopped."
 		}
 		if note != "" {
@@ -146,17 +156,22 @@ func (e *Engine) startTurn(ctx context.Context, a core.Action) error {
 		} else {
 			err = freshSession(x, &t)
 		}
-		if err == nil && (t.Provider != provider || t.Model != model || t.Why != why) {
-			t.Provider, t.Model, t.Why = provider, model, why
+		if err == nil && (t.Provider != provider || t.Model != model || t.Why != why || t.Prompt != prompt) {
+			t.Provider, t.Model, t.Why, t.Prompt = provider, model, why, prompt
 			err = x.PutTask(t, "routed", why)
 		}
 		if err != nil {
 			return err
 		}
+		if orchestrator { // before the attempt is recorded: it says what changed since the last one
+			if err := e.sendDigest(x, t.ID, obs, snap); err != nil {
+				return err
+			}
+		}
 		if attempt, err = x.StartAttempt(store.Attempt{Task: a.Task, Provider: provider, Model: model}); err != nil {
 			return err
 		}
-		if err := brief(x, t, note == ""); err != nil {
+		if err := brief(x, t, note == "" && !orchestrator); err != nil {
 			return err
 		}
 		if e.o.Forge != nil && t.Role != core.Orchestrator {
@@ -227,12 +242,28 @@ func (e *Engine) providers(snap store.Snapshot) []core.Provider {
 	return out
 }
 
+// routes is [route], and the orchestrator's own list: [orchestrator] provider
+// and model, then the standard list, or every provider when there is none.
 func (e *Engine) routes() core.Routes {
-	r := e.cfg().Route
-	return core.Routes{"hard": r.Hard, "standard": r.Standard, "mechanical": r.Mechanical}
+	cfg := e.cfg()
+	r := cfg.Route
+	routes := core.Routes{"hard": r.Hard, "standard": r.Standard, "mechanical": r.Mechanical}
+	if o := cfg.Orchestrator; o.Provider != "" {
+		rest := r.Standard
+		if len(rest) == 0 {
+			rest = slices.Sorted(maps.Keys(cfg.Providers))
+		}
+		routes[core.Orchestrator] = append([]string{strings.TrimSuffix(o.Provider+":"+o.Model, ":")}, rest...)
+	}
+	return routes
 }
 
-func routeTask(snap store.Snapshot, t store.Task) core.RouteTask {
+// routeTask is what the router reads of a task. The orchestrator is routed
+// afresh each turn down its own list: it is disposable, so it follows the config.
+func (e *Engine) routeTask(snap store.Snapshot, t store.Task) core.RouteTask {
+	if t.Role == core.Orchestrator && e.cfg().Orchestrator.Provider != "" {
+		return core.RouteTask{Difficulty: core.Orchestrator}
+	}
 	return core.RouteTask{Difficulty: t.Difficulty, Needs: snap.Needs[t.Ticket], Provider: t.Provider, Model: t.Model, Why: t.Why}
 }
 

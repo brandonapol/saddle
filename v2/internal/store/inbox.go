@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"github.com/brandonapol/saddle/v2/internal/core"
 )
 
 // Pending is a live task's undelivered messages, as the engine plans from them.
@@ -48,13 +50,41 @@ func (t *Tx) Requeue(task int64) error {
 	return err
 }
 
+const orchestratorQuery = "SELECT id FROM tasks WHERE role = 'orchestrator' AND state NOT IN ('merged','closed') ORDER BY id LIMIT 1"
+
+// Orchestrator is the orchestrator's task. It is made on first use: the
+// owner's first message to it, or the first tool their own session calls.
+func (t *Tx) Orchestrator() (Task, error) {
+	var id int64
+	if err := t.tx.QueryRow(orchestratorQuery).Scan(&id); errors.Is(err, sql.ErrNoRows) {
+		return t.CreateTask(Task{Role: core.Orchestrator, Title: "orchestrator"})
+	} else if err != nil {
+		return Task{}, err
+	}
+	return t.Task(id)
+}
+
+// Reread readies an orchestrator's inbox for its next turn and reports when
+// its last one started (0 if none did). Old digests go, and the messages of a
+// turn that was cut short are undelivered again: its session may be gone.
+func (t *Tx) Reread(task int64) (last int64, err error) {
+	if _, err = t.tx.Exec("DELETE FROM inbox WHERE to_task = ? AND kind = ?", task, core.DigestKind); err != nil {
+		return 0, err
+	}
+	if _, err = t.tx.Exec(`UPDATE inbox SET delivered_attempt = NULL WHERE to_task = ?1 AND delivered_attempt IN
+		(SELECT id FROM attempts WHERE task = ?1 AND outcome NOT IN ('ok','interrupted'))`, task); err != nil {
+		return 0, err
+	}
+	err = t.tx.QueryRow("SELECT COALESCE(MAX(started), 0) FROM attempts WHERE task = ?", task).Scan(&last)
+	return last, err
+}
+
 // tell puts a message from a task in the orchestrator's inbox, once per
 // key. There is nobody to tell when the task is the orchestrator, or there
 // is none.
 func (t *Tx) tell(from Task, kind, key, body string) error {
 	var orchestrator int64
-	err := t.tx.QueryRow(`SELECT id FROM tasks WHERE role = 'orchestrator' AND state NOT IN ('merged','closed')
-		ORDER BY id LIMIT 1`).Scan(&orchestrator)
+	err := t.tx.QueryRow(orchestratorQuery).Scan(&orchestrator)
 	if errors.Is(err, sql.ErrNoRows) || from.Role == "orchestrator" {
 		return nil
 	} else if err != nil {

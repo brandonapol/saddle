@@ -29,6 +29,12 @@ One meaning per word. This is the v2 vocabulary ([ARCHITECTURE.md](ARCHITECTURE.
   session can take over from the digest.
 - **digest**: the short summary of current state that starts every
   orchestrator turn.
+- **brief**: what an agent's session is told first. A worker's is its
+  task's prompt; the orchestrator's is one text, the same on every CLI.
+- **own session**: the owner's interactive agent CLI, connected with
+  `saddle connect` and acting as the orchestrator. While it is **active**
+  (it called a tool in the last five minutes) saddle starts no orchestrator
+  turn of its own.
 - **driver**: the code that knows how to start, resume and read one agent
   CLI. Not "adapter" or "harness".
 - **stream event**: one thing a driver read from a turn's output:
@@ -219,7 +225,8 @@ inside it. The binary is `saddle2` until the cutover (#986).
   It exits 1 when a preflight check fails. It changes neither the repo nor
   the forge.
 - **`saddle connect`**: give the owner's own agent session the
-  orchestrator's MCP tools.
+  orchestrator's MCP tools and the brief, as files in the repo;
+  `--remove` takes them out.
 - **`saddle engine`**: make sure the engine is running; `--foreground` is
   the engine itself.
 - **`saddle turn`**: run one attempt's turn. The engine starts it; nobody
