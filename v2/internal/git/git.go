@@ -320,6 +320,34 @@ func (r Repo) ChangedFiles(ctx context.Context, w Worktree) ([]string, error) {
 	return lines(git(ctx, r.Dir, "diff", "--name-only", "origin/"+r.base()+"..."+w.Branch))
 }
 
+// Head is the tip of a task's worktree, as publishing reads it.
+type Head struct {
+	Branch  string   // what the worktree has checked out
+	Tree    string   // the tree hash of its last commit
+	Dirty   []string // `git status --porcelain`: what is changed or new and not committed
+	Commits []string // each commit ahead of origin/<base>, its whole message, oldest first
+}
+
+// Head reads the tip of the task's worktree. It needs no network.
+func (r Repo) Head(ctx context.Context, w Worktree) (h Head, err error) {
+	if h.Dirty, err = lines(git(ctx, w.Dir, "status", "--porcelain")); err != nil {
+		return h, err
+	}
+	if h.Branch, err = git(ctx, w.Dir, "rev-parse", "--abbrev-ref", "HEAD"); err != nil {
+		return h, err
+	}
+	if h.Tree, err = git(ctx, w.Dir, "rev-parse", "HEAD^{tree}"); err != nil {
+		return h, err
+	}
+	log, err := git(ctx, w.Dir, "log", "--reverse", "-z", "--format=%B", "origin/"+r.base()+"..HEAD")
+	for _, msg := range strings.Split(log, "\x00") {
+		if msg = strings.TrimSpace(msg); msg != "" {
+			h.Commits = append(h.Commits, msg)
+		}
+	}
+	return h, err
+}
+
 // Push sends the task's branch to origin, replacing what is there only if
 // origin's branch is where this repo last saw it (its own last push, or
 // absent). Otherwise nothing is pushed and the error is ErrRemoteMoved.

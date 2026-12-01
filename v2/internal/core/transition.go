@@ -19,7 +19,7 @@ const (
 	Answered      Kind = "answered"       // its question was answered
 	Message       Kind = "message"        // a message was put in its inbox
 	Published     Kind = "published"      // saddle opened or updated the PR
-	PublishFailed Kind = "publish_failed" // publishing stopped; Arg is the step that failed
+	PublishFailed Kind = "publish_failed" // publishing stopped; Arg is the step that failed, or no_change
 	PRObserved    Kind = "pr_observed"    // what the forge says about the PR
 	Kill          Kind = "kill"
 	Retry         Kind = "retry"
@@ -32,7 +32,7 @@ const (
 var Args = map[Kind][]string{
 	TurnEnded:     {"ok", "crash", "timeout", "quota", "auth", "interrupted"},
 	Finished:      {"done", "no_change", "blocked"},
-	PublishFailed: {"check", "conflict", "rules"},
+	PublishFailed: {"check", "conflict", "rules", "no_change"},
 	// checks: required checks are running. review and queue: they are green,
 	// and the PR waits for a review or for its turn to merge.
 	PRObserved: {"merged", "closed", "red", "conflicting", "checks", "review", "queue"},
@@ -124,7 +124,8 @@ var Table = []Rule{
 
 	// working: publishing (the turn is over and saddle is publishing)
 	{From: Working, FromReason: "publishing", On: Published, To: PROpen, Reason: "checks"},
-	{From: Working, FromReason: "publishing", On: PublishFailed, To: Working, Reason: ArgReason, Fix: +1, Effects: []Effect{StartTurn}},
+	{From: Working, FromReason: "publishing", On: PublishFailed, Arg: "no_change", To: Closed, Reason: "no_change", Effects: []Effect{RemoveWorktree, WakeOrchestrator}},
+	{From: Working, FromReason: "publishing", On: PublishFailed, Arg: "check|conflict|rules", To: Working, Reason: ArgReason, Fix: +1, Effects: []Effect{StartTurn}},
 	{From: Working, FromReason: "publishing", On: TurnEnded},
 
 	// working, with a turn

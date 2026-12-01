@@ -102,7 +102,7 @@ func TestEveryKeyRoundTripsFromTheTemplate(t *testing.T) {
 	}
 
 	want := defaults()
-	want.Repo = Repo{Base: "main", Check: "make check", Attribution: "none", CommitConvention: "^(feat|fix): .+"}
+	want.Repo = Repo{Base: "main", Check: "make check", Attribution: "none", CommitConvention: "^(feat|fix): .+", TitleConvention: "^(feat|fix): .+"}
 	want.Worktree = Worktree{Setup: "npm ci", Include: []string{".env"}}
 	want.Merge = Merge{Method: "squash", FixAttempts: 2, Regenerate: map[string]string{"go.sum": "go mod tidy"}}
 	want.CI = CI{Flaky: []string{"e2e"}, Required: Required{Names: []string{"test", "lint"}}}

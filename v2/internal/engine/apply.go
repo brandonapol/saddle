@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/brandonapol/saddle/v2/internal/core"
+	"github.com/brandonapol/saddle/v2/internal/rules"
 	"github.com/brandonapol/saddle/v2/internal/store"
 	"github.com/brandonapol/saddle/v2/internal/turn"
 )
@@ -51,7 +52,14 @@ func (e *Engine) step(name string) {
 // lock, which Spawn hands to the wrapper.
 func (e *Engine) startTurn(ctx context.Context, a core.Action) error {
 	var attempt int64
-	err := e.s.Tx(ctx, func(x *store.Tx) error {
+	var rs rules.Rules
+	var err error
+	if e.o.Forge != nil { // without a forge there is no PR to have rules
+		if rs, err = e.rules(ctx); err != nil {
+			return err
+		}
+	}
+	err = e.s.Tx(ctx, func(x *store.Tx) error {
 		t, err := x.Task(a.Task)
 		if err != nil {
 			return err
@@ -80,6 +88,11 @@ func (e *Engine) startTurn(ctx context.Context, a core.Action) error {
 		provider, model := e.route(t)
 		if attempt, err = x.StartAttempt(store.Attempt{Task: a.Task, Provider: provider, Model: model}); err != nil {
 			return err
+		}
+		if e.o.Forge != nil && t.Role != core.Orchestrator {
+			if err := sendRules(x, t, rs); err != nil {
+				return err
+			}
 		}
 		pending, err := x.Pending(a.Task)
 		if err != nil || len(pending) == 0 {
