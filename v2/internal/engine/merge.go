@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"slices"
-	"strings"
 
 	"github.com/brandonapol/saddle/v2/internal/core"
 	"github.com/brandonapol/saddle/v2/internal/forge"
@@ -58,13 +57,16 @@ func (e *Engine) observeForge(ctx context.Context, _ core.Action) error {
 		}
 		state, _ := forge.Counted(base, names, all)
 		read.BaseRed = state == forge.Failed
+		if err := e.display(ctx, prs, state); err != nil {
+			return err
+		}
 		for _, pr := range prs {
 			state, failed := forge.Counted(pr.Checks, names, all)
 			files, _ := e.repo().ChangedFiles(ctx, git.Worktree{Branch: pr.Head}) // none for a branch this checkout lacks
 			read.PRs = append(read.PRs, core.ObservedPR{Number: pr.Number, Branch: pr.Head, HeadSHA: pr.HeadSHA,
 				Checks: string(state), Failed: failed, Conflicting: pr.Mergeable == forge.Conflicting, Behind: pr.Behind,
 				Review:    pr.Draft || pr.Review == forge.ReviewRequired || pr.Review == forge.ChangesRequested,
-				AutoMerge: pr.AutoMerge, InQueue: pr.InQueue, Files: files})
+				AutoMerge: pr.AutoMerge, InQueue: pr.InQueue, Files: files, NeedsHuman: slices.Contains(pr.Labels, core.NeedsHuman)})
 		}
 	}
 	e.mu.Lock()
@@ -126,9 +128,9 @@ func (e *Engine) askForge(ctx context.Context, a core.Action) error {
 // the task still live and finishes; the forge closes the ticket's issue and
 // tickets.Sync closes it if the forge did not.
 //
-// A red or conflicting PR goes back to its task with a message, in the
-// transaction that moves it: the event is legal once, so the message is
-// sent once.
+// A red or conflicting PR goes back to its task with the message fix wrote,
+// in the transaction that moves it: the event is legal once, so the message
+// is sent once.
 func (e *Engine) observePR(ctx context.Context, a core.Action) error {
 	t, pr, _, err := e.planned(ctx, a)
 	if err != nil || t.PR == 0 {
@@ -153,23 +155,58 @@ func (e *Engine) observePR(ctx context.Context, a core.Action) error {
 			e.step("worktree removed")
 		}
 	}
+	var msg store.Message
+	if arg == "red" || arg == "conflicting" {
+		if msg, err = e.fix(ctx, t, pr, arg); err != nil || msg.Body == "" {
+			return err
+		}
+	}
 	return e.s.Tx(ctx, func(x *store.Tx) error {
 		after, _, err := x.Transition(t.ID, core.Event{Kind: core.PRObserved, Arg: arg, FixCap: e.cfg().Merge.FixAttempts})
 		if err != nil || after.State != string(core.Working) {
 			return stillPublishing(err) // it moved on, or it is merged, closed, waiting, or gave up
 		}
-		_, err = x.Send(store.Message{To: t.ID, Sender: "saddle", Kind: after.Reason, Body: fixMessage(pr, arg)})
+		msg.To, msg.Sender = t.ID, "saddle"
+		_, err = x.Send(msg)
 		return err
 	})
 }
 
-// fixMessage is what a worker is told when its PR comes back to it. It is
-// the seam for fix in place (#974), which replaces it: the log excerpt of
-// each failed check goes here, a [ci] flaky check is rerun before observePR
-// sends the task back at all, and the task that gave up gets its label.
-func fixMessage(pr core.ObservedPR, arg string) string {
-	if arg == "conflicting" {
-		return fmt.Sprintf("Your PR #%d conflicts with base. Run `git fetch origin` and rebase onto base in your worktree, resolve the conflicts, and call finish again.", pr.Number)
+// baseChecks is the setting the TUI's header reads: "green", "red" or
+// "pending", the checks that count on base's head.
+const baseChecks = "base.checks"
+
+// display writes what the screens show of a forge read: each task's PR in
+// the prs table and base's checks in settings. Nothing is decided from
+// either: every decision reads the forge again.
+func (e *Engine) display(ctx context.Context, prs []forge.PR, base forge.CheckState) error {
+	word := map[forge.CheckState]string{forge.Passed: "pass", forge.Skipped: "pass", forge.Failed: "fail", forge.Pending: "pending"}
+	snap, err := e.s.Snapshot(ctx, 0)
+	if err != nil {
+		return err
 	}
-	return fmt.Sprintf("CI is red on your PR #%d, at %s. The failed checks: %s. Fix them, commit, and call finish again.", pr.Number, pr.HeadSHA, strings.Join(pr.Failed, ", "))
+	return e.s.Tx(ctx, func(x *store.Tx) error {
+		for _, t := range snap.Live {
+			i := slices.IndexFunc(prs, func(pr forge.PR) bool { return pr.Number == t.PR })
+			if i < 0 {
+				continue
+			}
+			row := store.PR{Task: t.ID, Number: t.PR, HeadSHA: prs[i].HeadSHA, State: string(prs[i].State),
+				Mergeable: string(prs[i].Mergeable), Review: string(prs[i].Review)}
+			for _, c := range prs[i].Checks {
+				row.Checks = append(row.Checks, store.Check{Name: c.Name, State: word[c.State]})
+			}
+			if err := x.PutPR(row); err != nil {
+				return err
+			}
+		}
+		now := map[forge.CheckState]string{forge.Passed: "green", forge.Failed: "red"}[base]
+		if now == "" {
+			now = "pending"
+		}
+		if snap.Settings[baseChecks].Value == now {
+			return nil
+		}
+		return x.Set(baseChecks, now, "engine")
+	})
 }

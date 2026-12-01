@@ -46,6 +46,8 @@ var appliers = map[core.Do]applier{
 	core.DoRequestMerge:     {(*Engine).askForge, time.Minute},
 	core.DoCancelMerge:      {(*Engine).askForge, time.Minute},
 	core.DoUpdateBranch:     {(*Engine).askForge, time.Minute},
+	core.DoRetryFix:         {(*Engine).retryFix, time.Minute},
+	core.DoUnlabel:          {(*Engine).retryFix, time.Minute},
 	doObserveForge:          {(*Engine).observeForge, time.Minute},
 }
 
@@ -137,6 +139,8 @@ func (e *Engine) startTurn(ctx context.Context, a core.Action) error {
 		}
 		if note != "" {
 			_, err = x.Send(store.Message{To: t.ID, Sender: "saddle", Body: note})
+		} else {
+			err = freshSession(x, &t)
 		}
 		if err == nil && (t.Provider != provider || t.Model != model || t.Why != why) {
 			t.Provider, t.Model, t.Why = provider, model, why

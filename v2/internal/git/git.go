@@ -410,6 +410,24 @@ func (r Repo) Push(ctx context.Context, w Worktree) error {
 	return err
 }
 
+// Conflicts fetches and lists the files in which the task's branch conflicts
+// with origin/<base>, with base's head. It merges in memory: no worktree and
+// no branch is touched.
+func (r Repo) Conflicts(ctx context.Context, w Worktree) (base string, files []string, err error) {
+	if err = r.fetch(ctx); err != nil {
+		return "", nil, err
+	}
+	if base, err = git(ctx, r.Dir, "rev-parse", "origin/"+r.base()); err != nil {
+		return "", nil, err
+	}
+	// It prints the merged tree and then, when it exits 1, the conflicted files.
+	out, err := git(ctx, r.Dir, "merge-tree", "--write-tree", "--name-only", "--no-messages", base, w.Branch)
+	if _, rest, _ := strings.Cut(out, "\n"); err != nil && rest != "" {
+		return base, strings.Split(rest, "\n"), nil
+	}
+	return base, nil, err
+}
+
 // Adopt fetches the task's branch from origin and puts the worktree on what
 // is there. After the forge updated the branch (UpdateBranch), or someone
 // pushed to it, origin has commits the worktree lacks, and Push would refuse

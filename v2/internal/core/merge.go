@@ -34,6 +34,7 @@ type ObservedPR struct {
 	AutoMerge   bool     // the forge has been asked to merge it when its rules are met
 	InQueue     bool     // it is in the forge's merge queue
 	Files       []string // the files its branch changed
+	NeedsHuman  bool     // it carries the label of a task that gave up
 }
 
 // ForgeRead is one read of the forge. Plan decides about PRs from it alone:
@@ -90,6 +91,10 @@ func (o Observation) prActions() map[int64]Action {
 	for i, x := range pairs {
 		t, p := x.t, x.p
 		if t.State != PROpen {
+			// The label and "gave up" go together: `saddle2 retry` ends the one, taking the label off ends the other.
+			if gaveUp := t.State == Blocked && t.Reason == "gave_up"; gaveUp != p.NeedsHuman {
+				out[t.ID] = Action{Do: map[bool]Do{true: DoUnlabel, false: DoRetryFix}[p.NeedsHuman], Task: t.ID, Inputs: p.HeadSHA}
+			}
 			continue
 		}
 		event := "queue" // green, and waiting for its turn to merge
@@ -105,8 +110,11 @@ func (o Observation) prActions() map[int64]Action {
 		}
 		a := Action{Task: t.ID, Inputs: p.HeadSHA}
 		switch {
+		case (event == "red" || event == "conflicting") && f.BaseRed: // no fix starts while base itself is red
 		case event == "red" || event == "conflicting" || (!t.Held && event != t.Reason):
 			a.Do, a.Arg = DoObservePR, event
+		case p.NeedsHuman:
+			a.Do = DoUnlabel
 		case p.AutoMerge && (t.Held || !o.Automerge):
 			a.Do = DoCancelMerge
 		case !running(i):
