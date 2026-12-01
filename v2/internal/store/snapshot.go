@@ -23,6 +23,7 @@ type Snapshot struct {
 	Questions []Question // unanswered, oldest first
 	Settings  map[string]Setting
 	Providers []Provider
+	Needs     map[string][]string // a ticket's Needs, for each ticket that has any
 	Retries   []Retry
 	Running   []Attempt // attempts with no outcome yet, oldest first
 	Events    []Event   // after the cursor, oldest first
@@ -49,7 +50,7 @@ var snapshotQueries = map[string]string{
 // Snapshot reads the current state and the events after since. Pass 0 the
 // first time: no events are returned then, only the cursor to start from.
 func (s *Store) Snapshot(ctx context.Context, since int64) (Snapshot, error) {
-	snap := Snapshot{At: s.nowMS(), Settings: map[string]Setting{}}
+	snap := Snapshot{At: s.nowMS(), Settings: map[string]Setting{}, Needs: map[string][]string{}}
 	tx, err := s.r.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return snap, err
@@ -116,6 +117,23 @@ func (s *Store) Snapshot(ctx context.Context, since int64) (Snapshot, error) {
 			return snap, err
 		}
 		snap.Providers = append(snap.Providers, p)
+	}
+	if err := closeRows(rows); err != nil {
+		return snap, err
+	}
+	if rows, err = tx.QueryContext(ctx, "SELECT forge_id, needs FROM tickets WHERE needs <> '[]'"); err != nil {
+		return snap, err
+	}
+	for rows.Next() {
+		var id, needs string
+		err := rows.Scan(&id, &needs)
+		if err == nil {
+			snap.Needs[id], err = fromJSON[string](needs, "tickets.needs")
+		}
+		if err != nil {
+			rows.Close()
+			return snap, err
+		}
 	}
 	if err := closeRows(rows); err != nil {
 		return snap, err

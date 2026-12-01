@@ -34,6 +34,7 @@ type Task struct {
 	Held        bool
 	Created     int64
 	Difficulty  string // hard, standard or mechanical, for routing; "" when nobody said
+	Why         string // how core.Route chose Provider and Model; "" while they are the spawn's own
 }
 
 // Name is how a task is shown: t14.
@@ -135,14 +136,14 @@ func fromJSON[T any](s string, what string) ([]T, error) {
 }
 
 const taskCols = `id, ticket, title, prompt, role, state, reason, since, provider, model,
-  session, branch, worktree, pr, touches, after, fix_attempts, held, created, difficulty`
+  session, branch, worktree, pr, touches, after, fix_attempts, held, created, difficulty, why`
 
 func scanTask(r scanner) (Task, error) {
 	var t Task
 	var touches, after string
 	err := r.Scan(&t.ID, &t.Ticket, &t.Title, &t.Prompt, &t.Role, &t.State, &t.Reason, &t.Since,
 		&t.Provider, &t.Model, &t.Session, &t.Branch, &t.Worktree, &t.PR, &touches, &after,
-		&t.FixAttempts, &t.Held, &t.Created, &t.Difficulty)
+		&t.FixAttempts, &t.Held, &t.Created, &t.Difficulty, &t.Why)
 	if err != nil {
 		return t, err
 	}
@@ -211,9 +212,9 @@ func (t *Tx) Task(id int64) (Task, error) {
 // FixAttempts, Held or PR use Transition: PutTask ignores them.
 func (t *Tx) PutTask(task Task, kind, data string) error {
 	res, err := t.tx.Exec(`UPDATE tasks SET title=?, prompt=?, provider=?, model=?, session=?, branch=?,
-		worktree=?, touches=?, after=? WHERE id=?`,
+		worktree=?, touches=?, after=?, why=? WHERE id=?`,
 		task.Title, task.Prompt, task.Provider, task.Model, task.Session, task.Branch, task.Worktree,
-		toJSON(task.Touches), toJSON(task.After), task.ID)
+		toJSON(task.Touches), toJSON(task.After), task.Why, task.ID)
 	if err != nil {
 		return err
 	}

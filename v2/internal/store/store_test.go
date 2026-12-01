@@ -565,3 +565,36 @@ func TestMigrateBacksUpAndRefusesANewerDatabase(t *testing.T) {
 		t.Errorf("an older binary opening a newer database = %v, want ErrNewer", err)
 	}
 }
+
+// A task keeps how its provider was chosen, and a snapshot carries each
+// ticket's Needs: the two things the router reads that nothing else stored.
+func TestATaskKeepsWhyItWasRoutedAndASnapshotHasTicketNeeds(t *testing.T) {
+	s := open(t)
+	err := s.Tx(context.Background(), func(x *Tx) error {
+		task, err := x.CreateTask(Task{Title: "one", Ticket: "7"})
+		if err != nil {
+			return err
+		}
+		task.Provider, task.Model, task.Why = "codex", "sol", "codex: first in the standard list with quota, 0 turns running"
+		if err := x.PutTask(task, "routed", task.Why); err != nil {
+			return err
+		}
+		if err := x.PutTicket(Ticket{ForgeID: "7", Title: "one", Needs: []string{"images"}, State: "open"}); err != nil {
+			return err
+		}
+		return x.PutTicket(Ticket{ForgeID: "8", Title: "two", State: "open"})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap, err := s.Snapshot(context.Background(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := snap.Live[0]; got.Why != "codex: first in the standard list with quota, 0 turns running" || got.Provider != "codex" {
+		t.Errorf("task = %+v; want its provider and why", got)
+	}
+	if n := snap.Needs; len(n) != 1 || len(n["7"]) != 1 || n["7"][0] != "images" {
+		t.Errorf("Needs = %v; want only ticket 7's", n)
+	}
+}

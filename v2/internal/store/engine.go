@@ -21,6 +21,12 @@ const (
 	// An engine clears it when it starts.
 	EngineStop      = "engine_stop"
 	EngineHeartbeat = "engine.heartbeat"
+	// Workers, when set to a number above zero, is how many workers may be
+	// working at once, in place of [limits] workers.
+	Workers = "workers"
+	// ProvidersOut is the first reset time, in Unix milliseconds, the engine
+	// recorded when it last found every provider out.
+	ProvidersOut = "providers_out"
 )
 
 // Heartbeat is the engine's last tick, for status and the TUI.
