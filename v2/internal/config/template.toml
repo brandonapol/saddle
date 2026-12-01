@@ -55,7 +55,7 @@ escalate_after = "10m"                 # a worker's question the orchestrator ha
 [budget]                               # all unset = no budget
 #share = 0.8                           # no new turn on a provider past this share of its budget
 #until = 2027-01-01T18:00:00Z          # no new turn after this time
-#tasks = 20                            # no new task after this many
+#tasks = 20                            # autopilot makes this many tasks each time it is turned on, no more
 
 [route]                                # difficulty = the provider:model list to route by, in order
 #hard = ["claude:opus", "codex:sol"]

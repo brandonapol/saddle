@@ -49,6 +49,9 @@ var appliers = map[core.Do]applier{
 	core.DoRetryFix:         {(*Engine).retryFix, time.Minute},
 	core.DoUnlabel:          {(*Engine).retryFix, time.Minute},
 	doObserveForge:          {(*Engine).observeForge, time.Minute},
+	core.DoAutopilot:        {(*Engine).autopilot, time.Minute},
+	core.DoWakeOrchestrator: {(*Engine).wakeOrchestrator, time.Minute},
+	doSyncTickets:           {(*Engine).syncTickets, 5 * time.Minute},
 }
 
 // step marks a point between two steps of an action, where a test kills the
@@ -213,6 +216,11 @@ func (e *Engine) providers(snap store.Snapshot) []core.Provider {
 				p.Turns++
 			}
 		}
+		e.mu.Lock()
+		if slices.Contains(e.over, name) { // past [budget] share: no turn starts on it, as if it were out
+			p.Out, p.OutUntil = true, 0
+		}
+		e.mu.Unlock()
 		out = append(out, p)
 	}
 	return out

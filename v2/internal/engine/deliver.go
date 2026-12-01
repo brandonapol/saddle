@@ -109,7 +109,10 @@ func (e *Engine) notifyOwner(ctx context.Context, _ core.Action) error {
 	if err != nil {
 		return err
 	}
-	o := e.observe(snap, e.o.Clock.Now().UnixMilli())
+	o, err := e.observed(ctx, snap, e.o.Clock.Now()) // with the modes: a budget that is reached is a notice
+	if err != nil {
+		return err
+	}
 	var keep []string // sent, and still something Notices returns
 	for _, n := range core.Notices(o) {
 		if o.Notified[n.Key] {

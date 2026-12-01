@@ -84,6 +84,8 @@ type Engine struct {
 	read      core.ForgeRead  // the last read of the forge; At is 0 when it must be read again
 	changes   int             // how many times saddle changed what the forge would say
 	rulesRead bool            // this engine has read the repo's rules from the forge
+	ticketsAt int64           // when the tickets were last synced, Unix milliseconds
+	over      []string        // the providers past the share budget, as the last tick found them
 }
 
 // Run is the engine: it takes the repo's lock, then observes, plans and
@@ -247,10 +249,13 @@ func (e *Engine) tick(ctx context.Context) (next time.Time, stop bool, err error
 	if v := snap.Settings[store.EngineStop].Value; v != "" && v != e.o.Build {
 		return began, true, nil
 	}
-	obs := e.observe(snap, began.UnixMilli())
+	obs, err := e.observed(ctx, snap, began)
+	if err != nil {
+		return began.Add(alivePoll), false, err
+	}
 	plan := core.Plan(obs)
 	if e.o.Forge != nil {
-		plan = append(plan, e.forgeRead(obs))
+		plan = append(plan, e.forgeRead(obs), e.ticketSync(obs))
 	}
 	failed := map[string]bool{}
 	for _, r := range snap.Retries {

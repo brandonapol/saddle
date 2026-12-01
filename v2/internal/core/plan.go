@@ -4,15 +4,16 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"slices"
 )
 
 // Do names what an action does. The set is closed: the engine has exactly
 // one apply function for each, and a test fails when one is missing.
 type Do string
 
-// The actions. The ones that keep PRs moving are in merge.go. Later tickets
-// add RemoveWorktree, Label, NotifyOwner, WakeOrchestrator, SyncTickets and
-// FireLoop here and plan them in Plan.
+// The actions. The ones that keep PRs moving are in merge.go and the modes'
+// are in modes.go. Later tickets add RemoveWorktree, Label and FireLoop here
+// and plan them in Plan.
 const (
 	DoStartTurn        Do = "start_turn"         // give a ready task its slot; start, or start again, a turn's wrapper
 	DoCloseDeadAttempt Do = "close_dead_attempt" // end an attempt whose wrapper died
@@ -25,7 +26,7 @@ const (
 // Dos is every action Plan may return.
 var Dos = []Do{DoStartTurn, DoCloseDeadAttempt, DoCreateWorktree, DoPublish, DoSetReason, DoProvidersOut,
 	DoDeliver, DoInterrupt, DoNotifyOwner, DoObservePR, DoRequestMerge, DoCancelMerge, DoUpdateBranch,
-	DoRetryFix, DoUnlabel}
+	DoRetryFix, DoUnlabel, DoAutopilot, DoWakeOrchestrator}
 
 // Action is one thing the engine must do. It is data: Plan returns the same
 // action for as long as the stored state still calls for it, so applying
@@ -120,6 +121,7 @@ type Observation struct {
 
 	Forge     ForgeRead // the last read of the forge
 	Automerge bool      // the automerge setting: saddle asks the forge to merge
+	Modes     Modes     // the mode settings and budgets
 }
 
 // NotBefore is when a's retry is due, or 0 if it is not backing off: it
@@ -147,11 +149,12 @@ func wantsTurn(t ObservedTask) bool { return t.State == Working && t.Reason != "
 //
 // A task with undelivered messages and no turn gets one (#970): a blocked or
 // published task goes back to work, and the orchestrator is woken.
+// While pause is on or the time budget has passed no turn is started.
 func Plan(o Observation) []Action {
 	var out []Action
 	add := func(a Action, inputs ...any) {
 		a.Inputs = fmt.Sprint(append([]any{o.Config}, inputs...)...)
-		a.After = o.NotBefore(a)
+		a.After = max(a.After, o.NotBefore(a))
 		out = append(out, a)
 	}
 	tasks := map[int64]ObservedTask{}
@@ -204,12 +207,18 @@ func Plan(o Observation) []Action {
 		}
 	}
 	// Base is green again: the notice that it was red is forgotten, so the next time is told too.
-	forget := o.Notified["base_red"] && o.Forge.At != 0 && !o.Forge.BaseRed
+	forget := (o.Notified["base_red"] && o.Forge.At != 0 && !o.Forge.BaseRed) || o.staleBudget()
 	if due, next := Unsent(o); o.Notify && (len(due) > 0 || next > 0 || forget) {
 		add(Action{Do: DoNotifyOwner}, due)
 		if len(due) == 0 { // nothing yet: it is planned so that the engine wakes when something is
 			out[len(out)-1].After = next
 		}
+	}
+	for _, a := range modes(o) {
+		add(a, a.Arg)
+	}
+	if o.Modes.Stopped(o.Now) != "" {
+		out = slices.DeleteFunc(out, func(a Action) bool { return a.Do == DoStartTurn })
 	}
 	return out
 }

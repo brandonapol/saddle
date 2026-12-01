@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -10,8 +9,8 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"github.com/brandonapol/saddle/v2/internal/config"
 	"github.com/brandonapol/saddle/v2/internal/core"
-	"github.com/brandonapol/saddle/v2/internal/mcp"
 	"github.com/brandonapol/saddle/v2/internal/store"
 )
 
@@ -21,11 +20,15 @@ func init() {
 		if _, err := e.Parse(0, 0); err != nil {
 			return err
 		}
-		s, _, err := e.Open()
+		s, dir, err := e.Open()
 		if err != nil {
 			return err
 		}
 		defer s.Close()
+		cfg, err := config.Load(dir)
+		if err != nil {
+			return err
+		}
 		// One snapshot is all status reads: every query in it that grows
 		// with the repo has a LIMIT, and none goes to the forge or git.
 		snap, err := s.Snapshot(context.Background(), 0)
@@ -33,14 +36,14 @@ func init() {
 			return err
 		}
 		if *asJSON {
-			return json.NewEncoder(e.Stdout).Encode(statusJSON(snap))
+			return json.NewEncoder(e.Stdout).Encode(statusJSON(snap, cfg.Budget))
 		}
-		return printStatus(e.Stdout, snap)
+		return printStatus(e.Stdout, snap, cfg.Budget)
 	}})
 }
 
 // statusJSON is what status shows, for --json. Times are Unix milliseconds.
-func statusJSON(snap store.Snapshot) map[string]any {
+func statusJSON(snap store.Snapshot, b config.Budget) map[string]any {
 	tasks, questions, retries := []any{}, []any{}, []any{}
 	for _, t := range snap.Live {
 		tasks = append(tasks, map[string]any{"task": t.Name(), "state": t.State, "reason": t.Reason, "since": t.Since, "held": t.Held, "pr": t.PR, "title": t.Title})
@@ -52,8 +55,8 @@ func statusJSON(snap store.Snapshot) map[string]any {
 		retries = append(retries, map[string]any{"key": r.Key, "attempts": r.Attempts, "next_at": r.NextAt, "last_error": r.LastError})
 	}
 	modes := map[string]string{}
-	for _, m := range mcp.Modes {
-		modes[m] = cmp.Or(snap.Settings[m].Value, "off")
+	for _, m := range modeRows(snap, b) {
+		modes[m[0]] = m[1]
 	}
 	out := map[string]any{"at": snap.At, "modes": modes, "engine": nil, "tasks": tasks, "questions": questions, "retries": retries}
 	out["doctor"] = core.FailingChecks(snap.Settings[core.DoctorKey].Value)
@@ -68,7 +71,7 @@ func span(ms int64) string {
 	return (time.Duration(ms) * time.Millisecond).Abs().Round(time.Second).String()
 }
 
-func printStatus(out io.Writer, snap store.Snapshot) error {
+func printStatus(out io.Writer, snap store.Snapshot, b config.Budget) error {
 	w := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
 	switch hb, ok := snap.Heartbeat(); {
 	case !ok:
@@ -78,14 +81,15 @@ func printStatus(out io.Writer, snap store.Snapshot) error {
 	default:
 		fmt.Fprintf(w, "engine: last tick %s ago, took %dms (build %s, pid %d)\n", span(snap.At-hb.At), hb.TookMS, hb.Build, hb.PID)
 	}
-	fmt.Fprint(w, "modes:")
-	for _, m := range mcp.Modes {
-		fmt.Fprintf(w, " %s=%s", m, cmp.Or(snap.Settings[m].Value, "off"))
+	fmt.Fprintln(w, "MODE\tVALUE\tSET BY\tWAITING FOR")
+	for _, m := range modeRows(snap, b) {
+		fmt.Fprintln(w, strings.Join(m[:], "\t"))
 	}
+	_ = w.Flush() // the tasks are a table of their own
 	if len(snap.Live) == 0 {
-		fmt.Fprint(w, "\nno live tasks; `saddle2 spawn` creates one")
+		fmt.Fprint(w, "no live tasks; `saddle2 spawn` creates one")
 	} else {
-		fmt.Fprint(w, "\nTASK\tSTATE\tREASON\tFOR\tPR\tTITLE")
+		fmt.Fprint(w, "TASK\tSTATE\tREASON\tFOR\tPR\tTITLE")
 	}
 	for _, t := range snap.Live {
 		pr := ""
