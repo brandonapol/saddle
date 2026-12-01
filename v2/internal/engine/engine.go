@@ -41,6 +41,9 @@ type Options struct {
 	Clock turn.Clock    // nil is the real clock
 	Log   io.Writer     // what the engine did, one line each; nil is nowhere
 
+	// Preflight is doctor, run once in the background when the engine starts.
+	Preflight func(context.Context)
+
 	step func(string)                 // tests: called between the steps of an action, and after each one
 	tick func(now int64, applied int) // tests: called at the end of each tick
 }
@@ -127,6 +130,9 @@ func Run(ctx context.Context, s *store.Store, o Options) error {
 		return err
 	}
 	e.logf("engine %s started", o.Build)
+	if o.Preflight != nil {
+		e.wg.Go(func() { o.Preflight(ctx) })
+	}
 	for ctx.Err() == nil {
 		next, stop, err := e.tick(ctx)
 		if stop {

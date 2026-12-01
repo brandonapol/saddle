@@ -63,6 +63,13 @@ One meaning per word. This is the v2 vocabulary ([ARCHITECTURE.md](ARCHITECTURE.
 - **action**: one thing the plan says to do, such as start a turn or create
   a worktree. Applying one twice changes nothing more. Not an "effect",
   which is what a transition says must follow it.
+- **preflight**: what `doctor` finds out about the machine, the repo and
+  the forge: a list of **preflight checks**, each `ok`, `warn` or `fail`,
+  with what was found and a one-line fix. The engine runs it once, in the
+  background, when it starts; the last one is the settings row `doctor`,
+  and status shows what is not ok. Its provider checks write each
+  provider's row: a CLI that is not signed in is out. Not the repo's
+  check, and not a check on a PR.
 - **heartbeat**: the engine's record of its last tick (when, how long, its
   build and pid), for status and the TUI.
 
@@ -167,6 +174,8 @@ inside it. The binary is `saddle2` until the cutover (#986).
 - **`saddle attach`**: attach to a task's session.
 - **`saddle usage`**: print usage per task and provider.
 - **`saddle doctor`**: print the preflight: what is not set up to work.
+  It exits 1 when a preflight check fails. It changes neither the repo nor
+  the forge.
 - **`saddle connect`**: give the owner's own agent session the
   orchestrator's MCP tools.
 - **`saddle engine`**: make sure the engine is running; `--foreground` is
