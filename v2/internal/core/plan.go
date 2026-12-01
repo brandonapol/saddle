@@ -24,7 +24,8 @@ const (
 
 // Dos is every action Plan may return.
 var Dos = []Do{DoStartTurn, DoCloseDeadAttempt, DoCreateWorktree, DoPublish, DoSetReason, DoProvidersOut,
-	DoDeliver, DoInterrupt, DoNotifyOwner, DoObservePR, DoRequestMerge, DoCancelMerge, DoUpdateBranch}
+	DoDeliver, DoInterrupt, DoNotifyOwner, DoObservePR, DoRequestMerge, DoCancelMerge, DoUpdateBranch,
+	DoRetryFix, DoUnlabel}
 
 // Action is one thing the engine must do. It is data: Plan returns the same
 // action for as long as the stored state still calls for it, so applying

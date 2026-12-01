@@ -260,10 +260,10 @@ func TestEachThingTheForgeSaysAboutAPR(t *testing.T) {
 	m.want(closed, "closed: pr_closed")
 	m.want(review, "pr_open: review")
 	m.want(byHand, "merged")
-	if got := m.inbox(red); !strings.Contains(got, "ci: CI is red") || !strings.Contains(got, "failed checks: ci") || task(m.snap(), red).FixAttempts != 1 {
+	if got := m.inbox(red); !strings.Contains(got, "ci: CI is red") || !strings.Contains(got, "- ci failed") || task(m.snap(), red).FixAttempts != 1 {
 		t.Errorf("the red task's inbox: %q, fixes %d; want one message naming the failed check, and a fix counted", got, task(m.snap(), red).FixAttempts)
 	}
-	if got := m.inbox(conflict); !strings.Contains(got, "conflict: Your PR") || strings.Count(got, "\n") != 0 {
+	if got := m.inbox(conflict); !strings.Contains(got, "conflict: Your PR") {
 		t.Errorf("the conflicting task's inbox: %q; want one message", got)
 	}
 	// A PR merged by hand while its task is fixing it is merged all the same.
@@ -470,7 +470,7 @@ func TestWhereBaseRequiresNoChecksSaddleWaitsForAllOfThem(t *testing.T) {
 	m.want(pending, "pr_open: checks")
 	m.want(green, "pr_open: checks") // lint passed, ci has not
 	m.want(red, "working: ci")
-	if got := m.inbox(red); !strings.Contains(got, "failed checks: ci") {
+	if got := m.inbox(red); !strings.Contains(got, "- ci failed") {
 		t.Errorf("the red task's inbox: %q", got)
 	}
 	m.f.SetCheck(greenPR, "ci", forge.Passed)

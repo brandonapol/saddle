@@ -156,8 +156,8 @@ In `internal/engine` and `internal/core/plan.go` (#968):
   only for an attempt whose log shows none ever ran. `CreateWorktree`
   calls `git.Repo.Create` and stores the result on the task's row, once.
   `CloseDeadAttempt` is `turn.Alive`. `Publish` is under "Publishing";
-  `ObservePR`, `RequestMerge`, `CancelMerge` and `UpdateBranch` are under
-  "Keeping PRs moving".
+  `ObservePR`, `RequestMerge`, `CancelMerge`, `UpdateBranch`, `RetryFix` and
+  `Unlabel` are under "Keeping PRs moving".
 - **The inbox's actions** (#970). `Deliver` sends a blocked or published
   task that has undelivered messages back to work, with the `message`
   event; `StartTurn` then gives them to its turn. `Interrupt` sends SIGTERM
@@ -524,10 +524,11 @@ query, with base's own checks and, from git, the files each branch changed
   worktree and local branch are removed, then the task is `merged`
   (`tickets.Sync` closes the ticket's issue if the forge did not). **Closed
   unmerged**: `closed: pr_closed`.
-- **Conflicting**: `working: conflict`.
-- **A red check that counts**: `working: ci`, with the failing checks and a
-  log excerpt as the message. Checks named in `[ci] flaky` are rerun once
-  first.
+- **Conflicting**: `working: conflict`, with the files that conflict (from
+  an in-memory merge: no branch is touched) and how to rebase.
+- **A red check that counts**: `working: ci`, with each failed check, its
+  link and the end of its log as the message. When every failed check is
+  named in `[ci] flaky` they are rerun first, once per head.
 - **Checks running**: `pr_open: checks`. **Green**: `pr_open: review` while
   a person must act (a required review, a draft, or automerge is off and
   the merge is the owner's), else `pr_open: queue`: it waits for the forge,
@@ -573,12 +574,27 @@ next read sees. A task with a PR starts each turn by taking its branch from
 origin (`git.Repo.Adopt`), so a branch the forge rebased, or someone pushed
 to, is what the worker fixes and what the next push replaces.
 
-After `[merge] fix_attempts` (default 2) fixes on the same PR the task is
-`blocked: gave_up`, the PR gets `needs-human`, and the owner is told once.
-`saddle retry` or removing the label resets it. While the checks that count
-are red on main itself, saddle asks for no merge and no update, and tells
-the owner once (a notice, as for a blocked task); it resumes by itself when
-main is green.
+#### Fix in place
+
+A red or conflicting PR goes back to the task that owns it, on the same
+branch and the same PR (`engine/fix.go`, `core/fix.go`). Nothing else is
+held, frozen or respawned for it.
+
+- The message is written in the transaction that moves the task, with a
+  key for its cause (`ci:<head>`, `conflict:<base's head>`): one cause is
+  said once.
+- The task resumes its own session. If the turn that resumed it crashed,
+  the provider may no longer have it: the next turn is a new session in the
+  same worktree, given the brief, the messages of the crashed turn and a
+  pointer to `git log`.
+- `fix_attempts` counts fixes per PR; a green PR or `retry` resets it. Past
+  `[merge] fix_attempts` (default 2) the task is `blocked: gave_up`: the PR
+  gets one comment naming what failed and the `needs-human` label, and the
+  owner is told once. `saddle2 retry <task>` sends it back to work and
+  saddle takes the label off; taking the label off does the same.
+- While the checks that count are red on main itself, no fix starts and
+  saddle asks for no merge and no update. It says so once and resumes by
+  itself when main is green.
 
 ### What this does about merge conflicts
 
