@@ -3,12 +3,17 @@
 package main
 
 import (
+	"context"
+	"flag"
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"runtime/debug"
 
 	"github.com/brandonapol/saddle/v2/internal/core"
+	"github.com/brandonapol/saddle/v2/internal/store"
+	"github.com/brandonapol/saddle/v2/internal/tui"
 )
 
 // version is set at build time with -ldflags "-X main.version=...". Without
@@ -28,9 +33,45 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprint(stdout, core.Markdown())
 		return 0
 	}
-	fmt.Fprintln(stderr, "usage: saddle2 version | states")
+	if len(args) > 0 && args[0] == "up" {
+		return up(args[1:], stderr)
+	}
+	fmt.Fprintln(stderr, "usage: saddle2 version | states | up [--trace file]")
 	fmt.Fprintln(stderr, "Saddle v2 is under construction: see docs/v2/ARCHITECTURE.md.")
 	return 2
+}
+
+// up shows the TUI on the state directory under the current directory.
+// --trace writes one line of timings per frame to a file. The file is opened
+// here because the tui package writes no files.
+func up(args []string, stderr io.Writer) int {
+	flags := flag.NewFlagSet("up", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	trace := flags.String("trace", "", "write per-frame timings to this `file`")
+	if err := flags.Parse(args); err != nil {
+		return 2
+	}
+	s, err := store.Open(store.StateDir)
+	if err != nil {
+		fmt.Fprintln(stderr, "saddle2 up:", err)
+		return 1
+	}
+	defer s.Close()
+	cfg := tui.Config{Source: s, LogPath: tui.NewestLog(filepath.Join(store.StateDir, "logs"))}
+	if *trace != "" {
+		f, err := os.Create(*trace)
+		if err != nil {
+			fmt.Fprintln(stderr, "saddle2 up:", err)
+			return 1
+		}
+		defer f.Close()
+		cfg.Trace = f
+	}
+	if err := tui.Run(context.Background(), cfg); err != nil {
+		fmt.Fprintln(stderr, "saddle2 up:", err)
+		return 1
+	}
+	return 0
 }
 
 // buildID identifies this binary. The engine stores it so that a newer

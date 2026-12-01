@@ -369,6 +369,29 @@ The TUI is a client of the database and the attempt logs.
 - The native CLI is one key away (`attach`) instead of an embedded terminal
   emulator.
 
+In `internal/tui` (#983):
+
+- `Reader` is the reader goroutine. It sends a `SnapshotMsg` at once and
+  after each change, and a `LogMsg` with the lines appended to the selected
+  task's newest attempt log. A snapshot always holds the whole current
+  state, so after a gap the reader only restarts its cursor and re-reads
+  the log; `State.Gaps` tells anything built up from events to start again.
+- `Model` is the update loop. It owns `State`, which is all a frame is
+  drawn from. A screen is a list of `Pane`s: each draws from `State` and
+  returns `Action`s (message, answer, command, mode) as data. The writer
+  goroutine does each action in one transaction and sends back a
+  `ResultMsg`.
+- `internal/tui/render` has the three caches: `List` (rows on screen, by
+  version, width and selected), `Log` (a ring of lines, each drawn when
+  first on screen) and `Memo` (once per id per width, for Markdown). Each
+  counts what it draws, which is how the render budgets are tested.
+- A test type-checks the package and walks every function reachable from
+  `Model`'s `Update`, `View` and `Init`, through every pane: none may call
+  the store or use `os`, `net` or `database/sql`. Nothing under
+  `internal/tui` may import `os/exec`, `forge`, `git` or `driver`.
+- `saddle up --trace <file>` writes one line per frame: the messages it
+  took in and the microseconds spent handling them and drawing.
+
 The screens are designed separately; see the TUI design canvas.
 
 ## Code layout
