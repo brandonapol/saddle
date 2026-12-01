@@ -188,7 +188,7 @@ only those six events, one `end` at most and nothing after it.
 |---|---|---|---|
 | start | `claude -p --output-format stream-json` | `codex exec --json --sandbox workspace-write` | `grok -p --output-format streaming-messages-json` |
 | resume | `--resume <id>` | `codex exec resume <id>` | `-r <id>` |
-| MCP | `--mcp-config <file>` | generated `config.toml` | generated config |
+| MCP | `--mcp-config <file>` | generated `config.toml` | generated agent definition, `--agent <file>` |
 | unattended | allow and deny lists on the command line | sandbox flags | `--allow` / `--deny` |
 
 - **A turn** is one invocation with one prompt. The first prompt is the task
