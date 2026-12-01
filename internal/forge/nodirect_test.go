@@ -78,7 +78,7 @@ func TestNoDirectCLIExec(t *testing.T) {
 			return err
 		}
 		if d.IsDir() {
-			if p != root && (strings.HasPrefix(d.Name(), ".") || d.Name() == "testdata" || d.Name() == "vendor" || p == self) {
+			if p != root && (strings.HasPrefix(d.Name(), ".") || d.Name() == "testdata" || d.Name() == "vendor" || p == self || nestedModule(p)) {
 				return filepath.SkipDir
 			}
 			return nil
@@ -131,4 +131,11 @@ func f(ctx context.Context, name string) {
 	if len(lines) != 3 || lines[0] != 4 || lines[1] != 5 || lines[2] != 6 {
 		t.Fatalf("directExecs = %v, want lines 4, 5 and 6", hits)
 	}
+}
+
+// nestedModule reports whether dir is another Go module inside this one
+// (v2/, ADR 0013). Its code is not this module's and keeps its own guards.
+func nestedModule(dir string) bool {
+	_, err := os.Stat(filepath.Join(dir, "go.mod"))
+	return err == nil
 }
