@@ -269,6 +269,40 @@ func (t *Tx) EndAttempt(id int64, outcome, detail string) (bool, error) {
 	return n == 1, err
 }
 
+// Attempt reads one attempt.
+func (t *Tx) Attempt(id int64) (Attempt, error) {
+	var a Attempt
+	var argv, resume string
+	err := t.tx.QueryRow(`SELECT id, task, provider, model, argv, resume_argv, pid, started, ended, outcome, detail,
+		tokens_in, tokens_out, cost FROM attempts WHERE id = ?`, id).Scan(&a.ID, &a.Task, &a.Provider, &a.Model,
+		&argv, &resume, &a.PID, &a.Started, &a.Ended, &a.Outcome, &a.Detail, &a.TokensIn, &a.TokensOut, &a.Cost)
+	if errors.Is(err, sql.ErrNoRows) {
+		return a, fmt.Errorf("attempt %d: %w", id, ErrNotFound)
+	} else if err != nil {
+		return a, err
+	}
+	if a.Argv, err = fromJSON[string](argv, "attempts.argv"); err != nil {
+		return a, err
+	}
+	a.ResumeArgv, err = fromJSON[string](resume, "attempts.resume_argv")
+	return a, err
+}
+
+// PutAttempt writes what the turn wrapper learns once its CLI runs: PID, Argv
+// and ResumeArgv. It ignores the rest: EndAttempt and AddUsage write those.
+func (t *Tx) PutAttempt(a Attempt) error {
+	_, err := t.tx.Exec("UPDATE attempts SET pid=?, argv=?, resume_argv=? WHERE id=?",
+		a.PID, toJSON(a.Argv), toJSON(a.ResumeArgv), a.ID)
+	return err
+}
+
+// AddUsage adds tokens and cost a turn reported to its attempt's totals.
+func (t *Tx) AddUsage(attempt, in, out int64, cost float64) error {
+	_, err := t.tx.Exec("UPDATE attempts SET tokens_in=tokens_in+?, tokens_out=tokens_out+?, cost=cost+? WHERE id=?",
+		in, out, cost, attempt)
+	return err
+}
+
 // Send puts a message in a task's inbox. It reports false when a message
 // with the same Dedup key was already sent to that task.
 func (t *Tx) Send(m Message) (bool, error) {
@@ -288,8 +322,17 @@ const pendingQuery = `SELECT id, to_task, sender, kind, dedup, body, created FRO
 	WHERE to_task = ? AND delivered_attempt IS NULL ORDER BY id`
 
 // Pending lists a task's undelivered messages, oldest first.
-func (t *Tx) Pending(task int64) ([]Message, error) {
-	rows, err := t.tx.Query(pendingQuery, task)
+func (t *Tx) Pending(task int64) ([]Message, error) { return t.messages(pendingQuery, task) }
+
+// Delivered lists the messages an attempt was started to deliver, oldest
+// first: they are its turn's prompt.
+func (t *Tx) Delivered(attempt int64) ([]Message, error) {
+	return t.messages(`SELECT id, to_task, sender, kind, dedup, body, created FROM inbox
+		WHERE delivered_attempt = ? ORDER BY id`, attempt)
+}
+
+func (t *Tx) messages(query string, arg int64) ([]Message, error) {
+	rows, err := t.tx.Query(query, arg)
 	if err != nil {
 		return nil, err
 	}

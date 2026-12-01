@@ -25,6 +25,10 @@ type Step struct {
 	Sleep time.Duration   `json:"sleep,omitempty"` // wait this long on the clock
 	Exit  *int            `json:"exit,omitempty"`  // exit with this code
 	Hang  bool            `json:"hang,omitempty"`  // never exit
+	// Background starts a child that outlives the CLI and holds its stdout,
+	// as an agent's backgrounded command does, and prints a text event
+	// "background <pid>" naming it.
+	Background bool `json:"background,omitempty"`
 }
 
 // Script is a turn the fake CLI plays. One that runs out exits with 0.
@@ -54,6 +58,9 @@ func Exit(code int) Step { return Step{Exit: &code} }
 
 // Hang never exits and prints nothing more.
 func Hang() Step { return Step{Hang: true} }
+
+// Background leaves a child process running after the CLI has gone.
+func Background() Step { return Step{Background: true} }
 
 func opening() Script {
 	return Script{
@@ -105,6 +112,17 @@ const scriptFile = "fake-script.json"
 
 // clockEnv names the file that holds the fake time.
 const clockEnv = "SADDLE_FAKE_CLOCK"
+
+// BinEnv names the fake CLI for a saddle2 built with the fake tag.
+const BinEnv = "SADDLE_FAKE_BIN"
+
+// FromEnv is the driver a separately built saddle2 registers: the CLI that
+// BinEnv names, on the clock file SADDLE_FAKE_CLOCK names, playing each
+// task's prompt. It reports false when BinEnv is unset.
+func FromEnv(getenv func(string) string) (Driver, bool) {
+	bin := getenv(BinEnv)
+	return Driver{Bin: bin, Clock: getenv(clockEnv), Script: Unfinished()}, bin != ""
+}
 
 // Build compiles the fake CLI into the test's temp directory and returns
 // its path.

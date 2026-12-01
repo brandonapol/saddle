@@ -291,11 +291,44 @@ func TestInboxDeliversOnceAndDedups(t *testing.T) {
 		if len(left) != 1 || left[0].Body != "two" {
 			t.Errorf("after delivering through the second, pending = %+v, want only two", left)
 		}
+		got, err := x.Delivered(att)
+		if err != nil {
+			return err
+		}
+		if len(got) != 2 || got[0].Body != "one" || got[1].Sender != "engine" {
+			t.Errorf("delivered to the attempt = %+v, want one then ci red", got)
+		}
+
+		// What the turn wrapper records while the turn runs.
+		a, err := x.Attempt(att)
+		if err != nil {
+			return err
+		}
+		a.PID, a.ResumeArgv, a.Outcome = 42, []string{"fake", "--resume", "s1"}, "ignored"
+		if err := x.PutAttempt(a); err != nil {
+			return err
+		}
+		for range 2 {
+			if err := x.AddUsage(att, 100, 20, 0.25); err != nil {
+				return err
+			}
+		}
 		if ok, err := x.EndAttempt(att, "ok", ""); err != nil || !ok {
 			t.Errorf("EndAttempt = %v, %v", ok, err)
 		}
 		if ok, _ := x.EndAttempt(att, "crash", "late"); ok {
 			t.Error("an attempt ended twice")
+		}
+		a, err = x.Attempt(att)
+		if err != nil {
+			return err
+		}
+		if a.Task != task.ID || a.PID != 42 || len(a.Argv) != 2 || len(a.ResumeArgv) != 3 || a.Outcome != "ok" ||
+			a.Ended == 0 || a.TokensIn != 200 || a.TokensOut != 40 || a.Cost != 0.5 {
+			t.Errorf("attempt = %+v, want pid 42, both argvs, outcome ok and the usage summed", a)
+		}
+		if _, err := x.Attempt(att + 1); !errors.Is(err, ErrNotFound) {
+			t.Errorf("a missing attempt: %v, want ErrNotFound", err)
 		}
 		return nil
 	})

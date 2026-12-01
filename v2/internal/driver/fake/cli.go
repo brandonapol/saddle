@@ -70,6 +70,14 @@ func Main(args []string, stdout io.Writer) int {
 			emit(driver.Event{Kind: driver.Tool, Tool: s.Call, Text: result})
 		case s.Sleep > 0:
 			sleep(os.Getenv(clockEnv), s.Sleep)
+		case s.Background:
+			child := exec.Command("sleep", "3600")
+			child.Stdout = os.Stdout
+			if err := child.Start(); err != nil {
+				emit(driver.Event{Kind: driver.Error, Err: driver.ErrOther, Text: "background: " + err.Error()})
+				continue
+			}
+			emit(driver.Event{Kind: driver.Text, Text: fmt.Sprintf("background %d", child.Process.Pid)})
 		case s.Exit != nil:
 			return *s.Exit
 		case s.Hang:
