@@ -1,0 +1,42 @@
+# OpenPRs
+gh ["api" "graphql" "-F" "owner={owner}" "-F" "name={repo}" "-f" "query=query($owner:String!,$name:String!,$endCursor:String){rateLimit{limit remaining resetAt} repository(owner:$owner,name:$name){pullRequests(states:OPEN,first:100,after:$endCursor){pageInfo{hasNextPage endCursor} nodes{number title body url state isDraft isInMergeQueue headRefName headRefOid baseRefName mergeable mergeStateStatus reviewDecision autoMergeRequest{enabledAt} labels(first:50){nodes{name}} baseRef{branchProtectionRule{requiredStatusCheckContexts}} statusCheckRollup{contexts(first:100){nodes{__typename ... on CheckRun{name status conclusion detailsUrl} ... on StatusContext{context state targetUrl}}}}}}}}" "--paginate"]
+# PR
+gh ["api" "graphql" "-F" "owner={owner}" "-F" "name={repo}" "-f" "query=query($owner:String!,$name:String!,$n:Int!){rateLimit{limit remaining resetAt} repository(owner:$owner,name:$name){pullRequest(number:$n){number title body url state isDraft isInMergeQueue headRefName headRefOid baseRefName mergeable mergeStateStatus reviewDecision autoMergeRequest{enabledAt} labels(first:50){nodes{name}} baseRef{branchProtectionRule{requiredStatusCheckContexts}} statusCheckRollup{contexts(first:100){nodes{__typename ... on CheckRun{name status conclusion detailsUrl} ... on StatusContext{context state targetUrl}}}}}}}" "-F" "n=990"]
+# CreatePR
+gh ["pr" "create" "--head" "saddle/t14" "--base" "main" "--title" "v2: example" "--body" "## Summary\n\nCloses #966" "--draft"]
+# EditPR
+gh ["pr" "edit" "1001" "--title" "new title" "--body" "new body"]
+# EnableAutoMerge
+gh ["pr" "merge" "1001" "--auto" "--squash" "--match-head-commit" "c6b7259f"]
+# DisableAutoMerge
+gh ["pr" "merge" "1001" "--disable-auto"]
+# UpdateBranch rebase
+gh ["pr" "update-branch" "1001" "--rebase"]
+# UpdateBranch merge
+gh ["pr" "update-branch" "1001"]
+# AddLabel
+gh ["api" "--silent" "-X" "POST" "repos/{owner}/{repo}/issues/1001/labels" "-f" "labels[]=needs-human"]
+# RemoveLabel
+gh ["api" "--silent" "-X" "DELETE" "repos/{owner}/{repo}/issues/1001/labels/needs%20human%2Fnow"]
+# Comment
+gh ["api" "--silent" "-X" "POST" "repos/{owner}/{repo}/issues/1001/comments" "-f" "body=saddle gave up: @file is not read"]
+# FailedCheckLog
+gh ["api" "graphql" "-F" "owner={owner}" "-F" "name={repo}" "-f" "query=query($owner:String!,$name:String!,$n:Int!){rateLimit{limit remaining resetAt} repository(owner:$owner,name:$name){pullRequest(number:$n){number title body url state isDraft isInMergeQueue headRefName headRefOid baseRefName mergeable mergeStateStatus reviewDecision autoMergeRequest{enabledAt} labels(first:50){nodes{name}} baseRef{branchProtectionRule{requiredStatusCheckContexts}} statusCheckRollup{contexts(first:100){nodes{__typename ... on CheckRun{name status conclusion detailsUrl} ... on StatusContext{context state targetUrl}}}}}}}" "-F" "n=990"]
+gh ["run" "view" "--job" "142615018569" "--log-failed"]
+# RerunCheck
+gh ["api" "graphql" "-F" "owner={owner}" "-F" "name={repo}" "-f" "query=query($owner:String!,$name:String!,$n:Int!){rateLimit{limit remaining resetAt} repository(owner:$owner,name:$name){pullRequest(number:$n){number title body url state isDraft isInMergeQueue headRefName headRefOid baseRefName mergeable mergeStateStatus reviewDecision autoMergeRequest{enabledAt} labels(first:50){nodes{name}} baseRef{branchProtectionRule{requiredStatusCheckContexts}} statusCheckRollup{contexts(first:100){nodes{__typename ... on CheckRun{name status conclusion detailsUrl} ... on StatusContext{context state targetUrl}}}}}}}" "-F" "n=990"]
+gh ["run" "rerun" "--job" "142615018569"]
+# Issues
+gh ["api" "graphql" "-F" "owner={owner}" "-F" "name={repo}" "-f" "query=query($owner:String!,$name:String!,$label:String!,$endCursor:String){rateLimit{limit remaining resetAt} repository(owner:$owner,name:$name){issues(states:OPEN,labels:[$label],first:100,after:$endCursor){pageInfo{hasNextPage endCursor} nodes{number title body url state author{login} editor{login} labels(first:50){nodes{name}}}}}}" "-f" "label=saddle:ready" "--paginate"]
+# Issue
+gh ["api" "graphql" "-F" "owner={owner}" "-F" "name={repo}" "-f" "query=query($owner:String!,$name:String!,$n:Int!){rateLimit{limit remaining resetAt} repository(owner:$owner,name:$name){issue(number:$n){number title body url state author{login} editor{login} labels(first:50){nodes{name}}}}}" "-F" "n=966"]
+# CloseIssue
+gh ["issue" "close" "966"]
+# IssueTimeline
+gh ["api" "graphql" "-F" "owner={owner}" "-F" "name={repo}" "-f" "query=query($owner:String!,$name:String!,$n:Int!){rateLimit{limit remaining resetAt} repository(owner:$owner,name:$name){issue(number:$n){timelineItems(itemTypes:[LABELED_EVENT,UNLABELED_EVENT],last:100){nodes{__typename ... on LabeledEvent{createdAt actor{login} label{name}} ... on UnlabeledEvent{createdAt actor{login} label{name}}}}}}}" "-F" "n=966"]
+# Permission
+gh ["api" "repos/{owner}/{repo}/collaborators/brandonapol/permission" "--jq" ".permission"]
+# RepoSettings
+gh ["api" "graphql" "-F" "owner={owner}" "-F" "name={repo}" "-f" "query=query($owner:String!,$name:String!){rateLimit{limit remaining resetAt} repository(owner:$owner,name:$name){mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed autoMergeAllowed squashMergeCommitTitle squashMergeCommitMessage mergeQueue{id} defaultBranchRef{name branchProtectionRule{requiredStatusCheckContexts requiresStrictStatusChecks requiredApprovingReviewCount requiresCodeOwnerReviews} target{... on Commit{statusCheckRollup{contexts(first:100){nodes{__typename ... on CheckRun{name status conclusion detailsUrl} ... on StatusContext{context state targetUrl}}}}}}}}}"]
+# BaseChecks
+gh ["api" "graphql" "-F" "owner={owner}" "-F" "name={repo}" "-f" "query=query($owner:String!,$name:String!){rateLimit{limit remaining resetAt} repository(owner:$owner,name:$name){mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed autoMergeAllowed squashMergeCommitTitle squashMergeCommitMessage mergeQueue{id} defaultBranchRef{name branchProtectionRule{requiredStatusCheckContexts requiresStrictStatusChecks requiredApprovingReviewCount requiresCodeOwnerReviews} target{... on Commit{statusCheckRollup{contexts(first:100){nodes{__typename ... on CheckRun{name status conclusion detailsUrl} ... on StatusContext{context state targetUrl}}}}}}}}}"]
