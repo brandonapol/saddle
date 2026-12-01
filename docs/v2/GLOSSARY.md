@@ -135,6 +135,48 @@ One meaning per word. This is the v2 vocabulary ([ARCHITECTURE.md](ARCHITECTURE.
 - **trace**: the per-frame timings `saddle up --trace <file>` writes, for
   measuring a real run.
 
+## Commands
+
+Every command writes rows and exits; none talks to the engine. One that
+changes something calls the function its MCP tool calls, then makes sure an
+engine is running. Each takes `--state <dir>`; without it the state
+directory is `.saddle2/` at the top of the repo, found from any directory
+inside it. The binary is `saddle2` until the cutover (#986).
+
+- **`saddle init`**: create the state directory with a commented
+  `config.toml`, and add it to `.git/info/exclude`. It installs no hooks.
+- **`saddle up`**: show the TUI.
+- **`saddle down`**: stop the engine, and with `--turns` the running turns.
+  The next command that changes something starts the engine again.
+- **`saddle status`**: print one snapshot: modes, the heartbeat, each live
+  task with its state, reason and how long, open questions, and retries
+  with their last error. `--json` gives the same.
+- **`saddle spawn`**: create a task from an approved ticket or a prompt.
+- **`saddle message`**: put a message in a task's inbox; `--interrupt`
+  stops its running turn to deliver it.
+- **`saddle answer`**: answer an open question by its id.
+- **`saddle kill`**: stop a task for good: its turn is stopped, its
+  worktree and local branch removed, its PR closed.
+- **`saddle retry`**, **`saddle hold`**, **`saddle release`**: see retry
+  and held, above.
+- **`saddle mode`**: turn a mode on or off.
+- **`saddle loop`**: start or stop a loop.
+- **`saddle logs`**: print the log of a task's newest attempt as text;
+  `-f` follows it until the turn ends.
+- **`saddle attach`**: attach to a task's session.
+- **`saddle usage`**: print usage per task and provider.
+- **`saddle doctor`**: print the preflight: what is not set up to work.
+- **`saddle connect`**: give the owner's own agent session the
+  orchestrator's MCP tools.
+- **`saddle engine`**: make sure the engine is running; `--foreground` is
+  the engine itself.
+- **`saddle turn`**: run one attempt's turn. The engine starts it; nobody
+  types it.
+- **`saddle mcp`**: the MCP server an agent's CLI starts, for the role and
+  task its environment names.
+- **`saddle states`**: print the task states and the transition table.
+- **`saddle version`**: print the binary's build id.
+
 ## Task states
 
 A task is in exactly one state, with a reason.

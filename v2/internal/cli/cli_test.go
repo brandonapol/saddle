@@ -1,9 +1,11 @@
-package main
+package cli
 
 import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -11,6 +13,22 @@ import (
 	"github.com/brandonapol/saddle/v2/internal/core"
 	"github.com/brandonapol/saddle/v2/internal/store"
 )
+
+// ensured counts the commands that asked for an engine. No test starts one:
+// engine.Ensure would run this test binary as if it were saddle2.
+var ensured int
+
+func TestMain(m *testing.M) {
+	ensure = func(context.Context, *store.Store, string, string) error {
+		ensured++
+		return nil
+	}
+	os.Exit(m.Run())
+}
+
+func run(args []string, stdout, stderr io.Writer) int {
+	return Main(args, Env{Stdin: strings.NewReader(""), Stdout: stdout, Stderr: stderr, Build: "test"})
+}
 
 func TestVersionPrintsTheBuildID(t *testing.T) {
 	var out, errb bytes.Buffer
@@ -28,7 +46,7 @@ func TestUnknownCommandSaysWhatToRun(t *testing.T) {
 	if code := run([]string{"nope"}, &out, &errb); code != 2 {
 		t.Fatalf("exit %d, want 2", code)
 	}
-	if !strings.Contains(errb.String(), "usage: saddle2 version") {
+	if !strings.Contains(errb.String(), `no command "nope"`) || !strings.Contains(errb.String(), "usage: saddle2 <command>") || !strings.Contains(errb.String(), "\n  status ") {
 		t.Fatalf("stderr %q does not say what to run", errb.String())
 	}
 }
