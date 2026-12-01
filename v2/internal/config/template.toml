@@ -42,14 +42,14 @@ label = "saddle:ready"                 # the label that approves a ticket
 
 [infinite]
 #approve = "owner"                     # tickets filed in infinite mode wait for the owner; unset = approved
-#every = "15m"                         # the least time between two wakes to find more work
+every = "15m"                          # the least time between two wakes to find more work
 
 [budget]                               # all unset = no budget
 #share = 0.8                           # no new turn on a provider past this share of its budget
 #until = 2027-01-01T18:00:00Z          # no new turn after this time
 #tasks = 20                            # no new task after this many
 
-[needs]                                # difficulty = the provider:model list to route by, in order
+[route]                                # difficulty = the provider:model list to route by, in order
 #hard = ["claude:opus", "codex:sol"]
 #standard = ["claude:sonnet", "grok", "codex:sol"]
 #mechanical = ["codex:luna", "grok", "claude:haiku"]

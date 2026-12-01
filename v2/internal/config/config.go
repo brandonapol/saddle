@@ -30,7 +30,7 @@ type Config struct {
 	Tickets   Tickets             `toml:"tickets"`
 	Infinite  Infinite            `toml:"infinite"`
 	Budget    Budget              `toml:"budget"`
-	Needs     Needs               `toml:"needs"`
+	Route     Route               `toml:"route"`
 	Providers map[string]Provider `toml:"providers"` // always holds claude, codex and grok
 }
 
@@ -77,7 +77,7 @@ type (
 	}
 	Infinite struct {
 		Approve string        `toml:"approve"` // "owner" = filed tickets wait for the owner; "" = approved
-		Every   time.Duration `toml:"every"`   // the least time between two wakes to find work; 0 = unset
+		Every   time.Duration `toml:"every"`   // the least time between two wakes to find work
 	}
 	// Budget is the limit past which no new turn starts. Zero is no budget.
 	Budget struct {
@@ -85,8 +85,8 @@ type (
 		Until time.Time `toml:"until"`
 		Tasks int       `toml:"tasks"`
 	}
-	// Needs maps each difficulty to the provider:model list to route by, in order.
-	Needs struct {
+	// Route maps each difficulty to the provider:model list to route by, in order.
+	Route struct {
 		Hard       []string `toml:"hard"`
 		Standard   []string `toml:"standard"`
 		Mechanical []string `toml:"mechanical"`
@@ -136,6 +136,7 @@ func parse(text string) (Config, error) {
 		Merge:     Merge{FixAttempts: 2},
 		Forge:     Forge{CLI: "gh", Interval: 30 * time.Second},
 		Tickets:   Tickets{Label: "saddle:ready"},
+		Infinite:  Infinite{Every: 15 * time.Minute},
 		Providers: map[string]Provider{"claude": {}, "codex": {}, "grok": {}},
 	}
 	md, err := toml.Decode(text, &c)

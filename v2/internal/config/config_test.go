@@ -30,6 +30,7 @@ func defaults() Config {
 		Merge:     Merge{FixAttempts: 2},
 		Forge:     Forge{CLI: "gh", Interval: 30 * time.Second},
 		Tickets:   Tickets{Label: "saddle:ready"},
+		Infinite:  Infinite{Every: 15 * time.Minute},
 		Providers: map[string]Provider{"claude": provider, "codex": provider, "grok": grok},
 	}
 }
@@ -107,7 +108,7 @@ func TestEveryKeyRoundTripsFromTheTemplate(t *testing.T) {
 	want.CI = CI{Flaky: []string{"e2e"}, Required: Required{Names: []string{"test", "lint"}}}
 	want.Infinite = Infinite{Approve: "owner", Every: 15 * time.Minute}
 	want.Budget = Budget{Share: 0.8, Until: time.Date(2027, 1, 1, 18, 0, 0, 0, time.UTC), Tasks: 20}
-	want.Needs = Needs{
+	want.Route = Route{
 		Hard:       []string{"claude:opus", "codex:sol"},
 		Standard:   []string{"claude:sonnet", "grok", "codex:sol"},
 		Mechanical: []string{"codex:luna", "grok", "claude:haiku"},
