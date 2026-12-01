@@ -74,6 +74,9 @@ func Main(args []string, stdout io.Writer) int {
 				continue
 			}
 			emit(driver.Event{Kind: driver.Tool, Tool: s.Call, Text: result})
+		case s.Run != "":
+			out, err := exec.Command("sh", "-c", s.Run).CombinedOutput()
+			emit(driver.Event{Kind: driver.Text, Text: fmt.Sprintf("%s\n%s(%v)", s.Run, out, err)})
 		case s.Sleep > 0:
 			sleep(os.Getenv(clockEnv), s.Sleep)
 		case s.Background:

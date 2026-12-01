@@ -342,7 +342,7 @@ func TestPermit(t *testing.T) {
 			"--allow", "Bash(git show:*)", "--allow", "Bash(gh pr view:*)", "--allow", "Bash(gh pr list:*)",
 			"--allow", "Bash(gh issue view:*)", "--deny", "Edit", "--deny", "Write"},
 	} {
-		allow, deny, args := grok.Driver{}.Permit(role, "/repo/.git")
+		allow, deny, args := grok.Driver{}.Permit(role, []string{"/repo/.git/worktrees/t1", "/repo/.git/objects"})
 		got := grok.Driver{}.Start(driver.Turn{Allow: allow, Deny: deny, Args: args}).Argv
 		if !slices.Equal(got, append(slices.Clone(head), want...)) {
 			t.Errorf("%s:\n got %q\nwant %q", role, got, want)

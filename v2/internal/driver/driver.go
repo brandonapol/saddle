@@ -26,9 +26,9 @@ type Driver interface {
 	// and Args of a turn. A worker may edit files and run commands inside its
 	// worktree, and may not push or open or merge a PR. The orchestrator
 	// (role "orchestrator") may read with git and gh, and may not edit.
-	// gitDir is the repo's git common directory, where a worktree's commits
-	// are written.
-	Permit(role, gitDir string) (allow, deny, args []string)
+	// gitDirs are the directories outside the task's worktree that its
+	// commits are written to.
+	Permit(role string, gitDirs []string) (allow, deny, args []string)
 	// Attach is the command a human runs, in a terminal, to carry on the
 	// session with this id in the CLI's own interface. It is pure too.
 	Attach(session string) Cmd

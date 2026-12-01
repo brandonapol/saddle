@@ -9,6 +9,7 @@ import (
 	"path"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -82,10 +83,49 @@ func git(ctx context.Context, dir string, args ...string) (string, error) {
 	return run(ctx, dir, "git", append([]string{"-c", "core.quotePath=false"}, args...)...)
 }
 
-// CommonDir is the repo's git directory, which every worktree shares and
-// writes its commits to.
-func (r Repo) CommonDir(ctx context.Context) (string, error) {
-	return git(ctx, r.Dir, "rev-parse", "--path-format=absolute", "--git-common-dir")
+// CommitDirs are the directories a commit in a worktree writes outside it:
+// the worktree's own git directory, and objects, refs and logs in the one
+// every worktree shares. The repo's hooks and config are not among them.
+func (r Repo) CommitDirs(ctx context.Context, worktree string) ([]string, error) {
+	out, err := lines(git(ctx, worktree, "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"))
+	if err != nil || len(out) != 2 {
+		return nil, err
+	}
+	return []string{out[0], filepath.Join(out[1], "objects"), filepath.Join(out[1], "refs"), filepath.Join(out[1], "logs")}, nil
+}
+
+// NoPushURL is where a push from inside a turn goes: nowhere. Git prints it,
+// so it says what to do instead.
+const NoPushURL = "/saddle: an agent does not push. Call the finish tool and saddle checks, pushes and opens the PR"
+
+// NoPush is the environment that makes a push to origin fail inside a turn,
+// whatever command spells it, without a hook and without touching the
+// owner's git config: git reads config from GIT_CONFIG_KEY_<n>, after any
+// the environment already holds. Every URL of origin, as the repo's config
+// spells it, is rewritten for pushes to NoPushURL, so `git push <that url>`
+// fails as `git push origin` does, and a remote with another URL (a test's
+// scratch origin) is left alone. A pushurl is cleared first: git would push
+// to it as well.
+func (r Repo) NoPush(ctx context.Context) ([]string, error) {
+	out, err := git(ctx, r.Dir, "config", "--get-regexp", `^remote\.origin\.(push)?url$`)
+	if err != nil && out != "" { // with no output, origin has no URL: nothing to push to
+		return nil, err
+	}
+	n, _ := strconv.Atoi(os.Getenv("GIT_CONFIG_COUNT"))
+	var env []string
+	set := func(key, value string) {
+		env = append(env, fmt.Sprintf("GIT_CONFIG_KEY_%d=%s", n, key), fmt.Sprintf("GIT_CONFIG_VALUE_%d=%s", n, value))
+		n++
+	}
+	if strings.Contains(out, "remote.origin.pushurl ") {
+		set("remote.origin.pushurl", "")
+	}
+	for _, line := range strings.Split(out, "\n") {
+		if _, url, ok := strings.Cut(line, " "); ok {
+			set("url."+NoPushURL+".pushInsteadOf", url)
+		}
+	}
+	return append(env, "GIT_CONFIG_COUNT="+strconv.Itoa(n)), nil
 }
 
 func lines(out string, err error) ([]string, error) {

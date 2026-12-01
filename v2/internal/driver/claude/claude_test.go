@@ -304,7 +304,7 @@ func TestPermit(t *testing.T) {
 			"Bash(gh issue view:*)", "Bash(gh issue list:*)", "Bash(gh run view:*)", "Bash(gh run list:*)",
 			"--disallowedTools", "Edit", "Write", "NotebookEdit"},
 	} {
-		allow, deny, args := Driver{}.Permit(role, "/repo/.git")
+		allow, deny, args := Driver{}.Permit(role, []string{"/repo/.git/worktrees/t1", "/repo/.git/objects"})
 		got := Driver{}.Start(driver.Turn{Allow: allow, Deny: deny, Args: append(args, "--strict-mcp-config")}).Argv
 		if !slices.Equal(got, want) {
 			t.Errorf("%s:\n got %q\nwant %q", role, got, want)

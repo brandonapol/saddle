@@ -80,7 +80,7 @@ func (d Driver) Attach(session string) driver.Cmd {
 // used: the sandbox is what holds an unattended turn.
 func (d Driver) cmd(t driver.Turn, sub ...string) driver.Cmd {
 	argv := []string{d.bin(), "exec", "--json"}
-	if !slices.Contains(t.Args, "--sandbox") {
+	if !slices.Contains(t.Args, "--sandbox") && !slices.Contains(t.Args, readOnly) {
 		argv = append(argv, "--sandbox", "workspace-write")
 	}
 	if t.Model != "" {
@@ -112,18 +112,27 @@ func (d Driver) cmd(t driver.Turn, sub ...string) driver.Cmd {
 // is a TOML basic string, and a JSON array of them a TOML array.
 // Permit: codex has no allow or deny list; its sandbox is the permission.
 // workspace-write, the default here, lets a worker write only under its
-// worktree and gitDir (without which it cannot commit in a worktree) and
-// gives it no network, so a push or a gh call fails. The orchestrator gets
-// read-only, which has no network either: it reads git, not gh.
-func (Driver) Permit(role, gitDir string) (allow, deny, args []string) {
+// worktree and gitDirs (without which it cannot commit in a worktree: codex
+// keeps a worktree's git directory read-only unless it is named) and gives
+// it no network, so a push or a gh call fails. `--sandbox read-only` has no
+// network either, so the orchestrator gets a permission profile instead:
+// everything read-only, with the network that gh needs. Under either, a
+// command cannot write a file but codex's own file-edit tool still can: on
+// codex nothing yet keeps the orchestrator from editing.
+func (Driver) Permit(role string, gitDirs []string) (allow, deny, args []string) {
 	if role == "orchestrator" {
-		return nil, nil, []string{"--sandbox", "read-only"}
+		return nil, nil, []string{"-c", readOnly, "-c", `permissions.saddle.filesystem={":root"="read"}`,
+			"-c", "permissions.saddle.network.enabled=true"}
 	}
-	if gitDir != "" {
-		args = []string{"--add-dir", gitDir}
+	for _, dir := range gitDirs {
+		args = append(args, "--add-dir", dir)
 	}
 	return nil, nil, args
 }
+
+// readOnly selects the orchestrator's permission profile. A turn that has it
+// names no sandbox: the profile is the sandbox.
+const readOnly = `default_permissions="saddle"`
 
 func toml(v any) string {
 	data, _ := json.Marshal(v)

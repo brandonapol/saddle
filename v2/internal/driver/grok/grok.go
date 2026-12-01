@@ -118,7 +118,7 @@ func (d Driver) cmd(t driver.Turn, session string) driver.Cmd {
 // rules of its own.
 // Permit spells the roles as claude does: grok takes the same rules. Not
 // yet checked on a real turn (#1000).
-func (Driver) Permit(role, _ string) (allow, deny, args []string) {
+func (Driver) Permit(role string, _ []string) (allow, deny, args []string) {
 	if role == "orchestrator" {
 		return []string{"Bash(git status:*)", "Bash(git log:*)", "Bash(git diff:*)", "Bash(git show:*)",
 			"Bash(gh pr view:*)", "Bash(gh pr list:*)", "Bash(gh issue view:*)"}, []string{"Edit", "Write"}, nil

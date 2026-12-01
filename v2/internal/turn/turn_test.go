@@ -497,7 +497,7 @@ func (w *world) spawn(flags ...string) int {
 func TestTheWrappersFlagsReachTheCLI(t *testing.T) {
 	w := newWorld(t, "fake", fake.Unfinished())
 	d, _ := driver.ByName("fake")
-	allow, deny, _ := d.Permit("worker", "")
+	allow, deny, _ := d.Permit("worker", nil)
 	flags := []string{"-arg=--strict", "-arg=--add-dir", "-arg=/repo/.git", "-idle=30m"}
 	for _, rule := range allow {
 		flags = append(flags, "-allow="+rule)

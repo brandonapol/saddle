@@ -20,6 +20,7 @@ import (
 type Step struct {
 	Emit  *driver.Event   `json:"emit,omitempty"`  // print it as a stream line
 	Raw   string          `json:"raw,omitempty"`   // print this line as it is
+	Run   string          `json:"run,omitempty"`   // run this shell command and print its output as text
 	Call  string          `json:"call,omitempty"`  // call this tool on the MCP server, with Args
 	Args  json.RawMessage `json:"args,omitempty"`  // the tool's arguments
 	Sleep time.Duration   `json:"sleep,omitempty"` // wait this long on the clock
@@ -46,6 +47,10 @@ func Emit(e driver.Event) Step { return Step{Emit: &e} }
 
 // Raw prints a line as it is: one the driver does not know, for example.
 func Raw(line string) Step { return Step{Raw: line} }
+
+// Run runs a shell command where the CLI runs, in its environment, as an
+// agent's Bash tool does.
+func Run(command string) Step { return Step{Run: command} }
 
 // Call calls a tool on the MCP server the turn was given. args is JSON.
 func Call(tool, args string) Step { return Step{Call: tool, Args: json.RawMessage(args)} }
@@ -163,7 +168,7 @@ func (d Driver) Probe(context.Context) (driver.Info, error) {
 }
 
 // Permit denies a worker "push" and allows the orchestrator "read".
-func (Driver) Permit(role, _ string) (allow, deny, args []string) {
+func (Driver) Permit(role string, _ []string) (allow, deny, args []string) {
 	if role == "orchestrator" {
 		return []string{"read"}, []string{"edit"}, nil
 	}

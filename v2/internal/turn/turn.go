@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -44,6 +45,8 @@ type Options struct {
 	// Args, Allow and Deny go to the driver as they are: the engine decided
 	// them, from the driver's Permit and [providers.<name>] args.
 	Args, Allow, Deny []string
+	// Env is added to the CLI's environment, KEY=VALUE, after the driver's.
+	Env []string
 	// Log is the attempt's log, already open and locked, as Spawn hands it
 	// over. Nil makes Run open and lock it. Run closes it.
 	Log   *os.File
@@ -55,7 +58,7 @@ type Options struct {
 func (o *Options) Flags(fs *flag.FlagSet) {
 	fs.DurationVar(&o.IdleTimeout, "idle", 0, "end the turn as timeout after this long with no output (default 20m)")
 	fs.DurationVar(&o.Grace, "grace", 0, "how long the CLI gets to exit before it is killed (default 10s)")
-	for name, list := range map[string]*[]string{"arg": &o.Args, "allow": &o.Allow, "deny": &o.Deny} {
+	for name, list := range map[string]*[]string{"arg": &o.Args, "allow": &o.Allow, "deny": &o.Deny, "env": &o.Env} {
 		fs.Func(name, "one "+name+" of the CLI's turn, as the engine decided it (repeatable)", func(v string) error {
 			*list = append(*list, v)
 			return nil
@@ -250,7 +253,7 @@ func (r *run) play(ctx context.Context, msgs []store.Message) driver.Outcome {
 		return crash("%v", err)
 	}
 	cmd := exec.Command(c.Argv[0], c.Argv[1:]...)
-	cmd.Dir, cmd.Env = t.Cwd, append(os.Environ(), c.Env...)
+	cmd.Dir, cmd.Env = t.Cwd, slices.Concat(os.Environ(), c.Env, r.o.Env)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = strings.NewReader(c.Stdin), outW, errW
 	// Its own process group, so the wrapper can kill everything the agent
 	// started without killing itself.
