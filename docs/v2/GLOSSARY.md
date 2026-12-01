@@ -36,6 +36,12 @@ One meaning per word. This is the v2 vocabulary ([ARCHITECTURE.md](ARCHITECTURE.
   CLI ran and exited, not that the worker finished.
 - **provider**: whose CLI and quota a turn runs on: `claude`, `codex` or
   `grok`. A provider is *available* or *out* (until a reset time).
+- **usage**: the tokens and dollars a provider's CLI reported in its
+  stream, kept per minute, task, provider and model. An **estimate** is a
+  cost priced from config because the CLI reported none.
+- **quota period**: the length of time a provider's quota is counted over
+  (`[providers.<name>] window`, 5h unless set). Saddle counts the one that
+  ends now. Not "window", except as that config key.
 - **engine**: the one process per repo that observes, plans and applies.
   Nothing talks to it; it reads the database. Not a daemon in ADR 0005's
   sense: no command depends on reaching it.

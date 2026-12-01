@@ -296,13 +296,6 @@ func (t *Tx) PutAttempt(a Attempt) error {
 	return err
 }
 
-// AddUsage adds tokens and cost a turn reported to its attempt's totals.
-func (t *Tx) AddUsage(attempt, in, out int64, cost float64) error {
-	_, err := t.tx.Exec("UPDATE attempts SET tokens_in=tokens_in+?, tokens_out=tokens_out+?, cost=cost+? WHERE id=?",
-		in, out, cost, attempt)
-	return err
-}
-
 // Send puts a message in a task's inbox. It reports false when a message
 // with the same Dedup key was already sent to that task.
 func (t *Tx) Send(m Message) (bool, error) {
