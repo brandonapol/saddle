@@ -128,6 +128,43 @@ Upgrades: the engine records its build id. A newer binary that finds an
 older engine sets `settings.engine_stop`; the engine exits between ticks and
 the newer one takes the lock. Turns carry on.
 
+### The engine's loop
+
+In `internal/engine` and `internal/core/plan.go` (#968):
+
+- **A tick** reads one snapshot of the database, probes the lock of each
+  attempt that has no outcome, adds the last forge read and the time, and
+  hands that observation to `core.Plan`. The engine wakes when the database
+  changes, when one of its own actions finishes, and on a timer (the forge
+  interval, the next retry, and every 5s while a turn runs, for a wrapper
+  that died without writing anything).
+- **`core.Plan(Observation) []Action`** is pure and remembers nothing. It
+  decides from stored state what is left to do, at most one action per
+  task, so a new engine plans exactly what the last one had not finished.
+  It does not act on the effects `core.Transition` returns: those go to
+  whichever process applied the event, which is often not the engine.
+- **Apply.** Each action runs on its own goroutine under a deadline, one in
+  flight per task. An apply function must be safe to run again after it was
+  cut short anywhere, and must either change the state its action was
+  planned from or fail. A failure, a recovered panic included, is the
+  action's row in `retries` (key `<action>:t<task>`, a hash of the inputs
+  it was planned from): it waits 1s, doubling to 5m, for as long as the
+  inputs stay the same, and the row goes when it succeeds or is no longer
+  planned.
+- **The first actions.** `StartTurn` gives a ready task its slot, records
+  the attempt with its messages in one transaction, and starts the wrapper
+  only for an attempt whose log shows none ever ran. `CreateWorktree`
+  calls `git.Repo.Create` and stores the result on the task's row, once.
+  `CloseDeadAttempt` is `turn.Alive`. `Publish` is #972.
+- **Adding an action** is a constant in `core.Dos`, a case in `core.Plan`,
+  an apply function, and its row in the engine's `appliers` table. A test
+  fails when an action has no apply function.
+- **Stopping.** `settings.engine_stop` holds a build id (every engine but
+  that build exits between ticks: how a newer binary takes over) or `down`
+  (`saddle2 down`). An engine clears it when it starts, so it never keeps
+  the next one out. `engine.Ensure` cannot order two builds, so "newer" is
+  "the build of the command that ran last".
+
 ## Data model
 
 ```

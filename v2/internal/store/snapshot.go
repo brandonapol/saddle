@@ -24,7 +24,8 @@ type Snapshot struct {
 	Settings  map[string]Setting
 	Providers []Provider
 	Retries   []Retry
-	Events    []Event // after the cursor, oldest first
+	Running   []Attempt // attempts with no outcome yet, oldest first
+	Events    []Event   // after the cursor, oldest first
 	// Cursor is the id to pass as since next time.
 	Cursor int64
 	// Gap is true when events after the cursor were not all returned,
@@ -42,6 +43,7 @@ var snapshotQueries = map[string]string{
 	"events":    "SELECT id, ts, task, kind, data FROM events WHERE id > ? ORDER BY id LIMIT ?",
 	"oldest":    "SELECT COALESCE(MIN(id), 0), COALESCE(MAX(id), 0) FROM events",
 	"pending":   pendingQuery,
+	"running":   runningQuery,
 }
 
 // Snapshot reads the current state and the events after since. Pass 0 the
@@ -130,6 +132,10 @@ func (s *Store) Snapshot(ctx context.Context, since int64) (Snapshot, error) {
 		snap.Retries = append(snap.Retries, r)
 	}
 	if err := closeRows(rows); err != nil {
+		return snap, err
+	}
+
+	if snap.Running, err = scanAttempts(tx.QueryContext(ctx, snapshotQueries["running"])); err != nil {
 		return snap, err
 	}
 

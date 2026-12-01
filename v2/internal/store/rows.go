@@ -270,16 +270,18 @@ func (t *Tx) EndAttempt(id int64, outcome, detail string) (bool, error) {
 	return n == 1, err
 }
 
-// Attempt reads one attempt.
-func (t *Tx) Attempt(id int64) (Attempt, error) {
+const attemptCols = `id, task, provider, model, argv, resume_argv, pid, started, ended, outcome, detail,
+	tokens_in, tokens_out, cost`
+
+// runningQuery lists the attempts with no outcome yet, oldest first.
+const runningQuery = "SELECT " + attemptCols + " FROM attempts WHERE ended = 0 ORDER BY id"
+
+func scanAttempt(r scanner) (Attempt, error) {
 	var a Attempt
 	var argv, resume string
-	err := t.tx.QueryRow(`SELECT id, task, provider, model, argv, resume_argv, pid, started, ended, outcome, detail,
-		tokens_in, tokens_out, cost FROM attempts WHERE id = ?`, id).Scan(&a.ID, &a.Task, &a.Provider, &a.Model,
-		&argv, &resume, &a.PID, &a.Started, &a.Ended, &a.Outcome, &a.Detail, &a.TokensIn, &a.TokensOut, &a.Cost)
-	if errors.Is(err, sql.ErrNoRows) {
-		return a, fmt.Errorf("attempt %d: %w", id, ErrNotFound)
-	} else if err != nil {
+	err := r.Scan(&a.ID, &a.Task, &a.Provider, &a.Model, &argv, &resume, &a.PID, &a.Started, &a.Ended,
+		&a.Outcome, &a.Detail, &a.TokensIn, &a.TokensOut, &a.Cost)
+	if err != nil {
 		return a, err
 	}
 	if a.Argv, err = fromJSON[string](argv, "attempts.argv"); err != nil {
@@ -288,6 +290,34 @@ func (t *Tx) Attempt(id int64) (Attempt, error) {
 	a.ResumeArgv, err = fromJSON[string](resume, "attempts.resume_argv")
 	return a, err
 }
+
+func scanAttempts(rows *sql.Rows, err error) ([]Attempt, error) {
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Attempt
+	for rows.Next() {
+		a, err := scanAttempt(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+// Attempt reads one attempt.
+func (t *Tx) Attempt(id int64) (Attempt, error) {
+	a, err := scanAttempt(t.tx.QueryRow("SELECT "+attemptCols+" FROM attempts WHERE id = ?", id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return a, fmt.Errorf("attempt %d: %w", id, ErrNotFound)
+	}
+	return a, err
+}
+
+// Running lists the attempts with no outcome yet, oldest first.
+func (t *Tx) Running() ([]Attempt, error) { return scanAttempts(t.tx.Query(runningQuery)) }
 
 // PutAttempt writes what the turn wrapper learns once its CLI runs: PID, Argv
 // and ResumeArgv. It ignores the rest: EndAttempt and AddUsage write those.
