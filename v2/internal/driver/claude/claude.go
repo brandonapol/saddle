@@ -130,8 +130,9 @@ var readOnly = []string{
 
 // Permit: acceptEdits lets a worker edit inside its working directory only,
 // and Bash is allowed whole, less noPush. Claude does not confine Bash to
-// the worktree: only the deny rules stand between a worker and a push.
-func (Driver) Permit(role, _ string) (allow, deny, args []string) {
+// the worktree, and the deny rules match only a command that starts as they
+// do: what refuses `git -C . push` is the turn's environment (git.NoPush).
+func (Driver) Permit(role string, _ []string) (allow, deny, args []string) {
 	if role == "orchestrator" {
 		return readOnly, []string{"Edit", "Write", "NotebookEdit"}, nil
 	}

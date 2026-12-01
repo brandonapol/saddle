@@ -276,18 +276,43 @@ only those six events, one `end` at most and nothing after it.
   read-only git and `gh`, and may not edit files. Each driver says how its
   CLI spells that (`Driver.Permit`); the engine adds `[turn] idle_timeout`
   and `grace` and, last, `[providers.<name>] args`, and passes it all to
-  `saddle2 turn` as `-arg`, `-allow` and `-deny` flags (`Engine.turnFlags`).
+  `saddle2 turn` as `-arg`, `-allow`, `-deny` and `-env` flags
+  (`Engine.turnFlags`).
+  - **A push from inside a turn fails, whatever command spells it.** Every
+    turn's environment carries git config (`GIT_CONFIG_COUNT`,
+    `GIT_CONFIG_KEY_<n>`, `GIT_CONFIG_VALUE_<n>`, after any the owner's
+    environment holds) that rewrites each URL of origin, for pushes only, to
+    a path that does not exist and whose text says to call `finish`
+    (`git.NoPush`). So `git -C . push`, `command git push`, a script and
+    `git push <origin's url>` fail as `git push origin` does; fetch, commit
+    and rebase are untouched; and a remote with another URL, such as a
+    test's scratch origin, still takes a push. No hook is installed and no
+    config file is written. The engine's own push runs outside any turn.
+    It guards against habit, it is not a sandbox: unsetting the variables,
+    `git -c remote.origin.pushurl=<url> push`, or pushing to another
+    spelling of the URL (https for ssh, or the URL an `insteadOf` expands
+    to) still pushes. `gh pr create` and `gh pr merge` are refused by the
+    CLI's rules (claude, grok) or the missing network (codex) only: `gh`
+    keeps the owner's token, which reading issues and PRs needs.
   - **claude**: `--permission-mode acceptEdits` (edits inside the worktree
     only), `Bash` allowed, and `git push`, `gh pr create` and `gh pr merge`
-    denied by rule. Bash itself is not confined to the worktree.
+    denied by rule, which also catches `command git push` but not
+    `git -C . push` or a script. Bash itself is not confined to the worktree.
     `--strict-mcp-config` is the default `[providers.claude] args`, so the
     owner's own MCP servers stay out; setting `args` replaces it.
   - **codex**: its sandbox is the permission. `--sandbox workspace-write`
-    with `--add-dir <the repo's git common dir>`, without which it cannot
-    commit in a worktree. The sandbox has no network, and that is what
-    refuses a push or a `gh` call: a remote that is a directory the sandbox
-    can write (under `/tmp`) is not protected. The orchestrator gets
-    `--sandbox read-only`, so it reads git but not `gh`.
+    with `--add-dir` for what a commit in a worktree writes and no more
+    (`git.CommitDirs`): the worktree's own git directory, which codex keeps
+    read-only unless it is named, and the shared `objects`, `refs` and
+    `logs`. The repo's `hooks` and `config` stay read-only, so a worker
+    cannot plant a hook for the engine's git to run. The price: git cannot
+    lock `packed-refs`, so a commit prints an `error:` line and succeeds,
+    and deleting a branch fails. The sandbox has no network, so `gh` fails.
+    The orchestrator gets a permission profile, everything read-only with
+    the network on, so it reads git and `gh`; `--sandbox read-only` has no
+    network. Under either, codex's own file-edit tool still writes a file
+    (codex-cli 0.172.0): on codex the orchestrator is not yet kept from
+    editing.
   - **grok**: the same rules as claude, not yet checked on a real turn.
 - **config.toml is read again when its mtime changes**, at the start of a
   tick. A file that does not load keeps the last good config, and the error

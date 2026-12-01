@@ -68,7 +68,7 @@ func (e *Engine) step(name string) {
 // lock, which Spawn hands to the wrapper.
 func (e *Engine) startTurn(ctx context.Context, a core.Action) error {
 	var attempt int64
-	var role, provider string // of the turn to start, for its flags
+	var role, worktree, provider string // of the turn to start, for its flags
 	var rs rules.Rules
 	var t store.Task
 	snap, err := e.s.Snapshot(ctx, 0)
@@ -90,7 +90,7 @@ func (e *Engine) startTurn(ctx context.Context, a core.Action) error {
 		if _, attached, err := x.Attached(a.Task); err != nil || attached {
 			return err // a human attached since the plan: the turn waits
 		}
-		role = t.Role
+		role, worktree = t.Role, t.Worktree
 		var model, why string
 		provider, model, why = core.Route(routeTask(snap, t), e.providers(snap), e.routes(), x.Now())
 		switch {
@@ -178,7 +178,7 @@ func (e *Engine) startTurn(ctx context.Context, a core.Action) error {
 	if alive, started := probe(turn.LogPath(e.o.StateDir, a.Task, attempt)); alive || started {
 		return nil // a wrapper has it, or had it: CloseDeadAttempt's business
 	}
-	flags, err := e.turnFlags(ctx, role, provider)
+	flags, err := e.turnFlags(ctx, role, provider, worktree)
 	if err != nil {
 		return err
 	}
@@ -244,10 +244,11 @@ func (e *Engine) providersOut(ctx context.Context, a core.Action) error {
 // turnFlags is what the engine tells each turn's wrapper, as flags of
 // `saddle2 turn`. It is the one place a turn's command is shaped by the
 // engine: [turn] idle_timeout and grace, what the provider's driver says the
-// task's role may do (Permit, which is given the repo's git directory), and
-// last [providers.<name>] args. A provider with no driver gets none: its
-// wrapper ends the turn saying so.
-func (e *Engine) turnFlags(ctx context.Context, role, provider string) (flags []string, err error) {
+// task's role may do (Permit, which is given where the worktree's commits are
+// written), last [providers.<name>] args, and the environment in which a
+// push fails (git.NoPush): the engine's own push runs outside any turn. A
+// provider with no driver gets none: its wrapper ends the turn saying so.
+func (e *Engine) turnFlags(ctx context.Context, role, provider, worktree string) (flags []string, err error) {
 	cfg := e.cfg()
 	if t := cfg.Turn; t.IdleTimeout > 0 && t.Grace > 0 {
 		flags = []string{"-idle=" + t.IdleTimeout.String(), "-grace=" + t.Grace.String()}
@@ -256,15 +257,21 @@ func (e *Engine) turnFlags(ctx context.Context, role, provider string) (flags []
 	if !ok {
 		return flags, nil
 	}
-	gitDir, err := e.repo().CommonDir(ctx)
+	var gitDirs []string
+	if worktree != "" { // the orchestrator has none, and commits nothing
+		if gitDirs, err = e.repo().CommitDirs(ctx, worktree); err != nil {
+			return nil, err
+		}
+	}
+	env, err := e.repo().NoPush(ctx)
 	if err != nil {
 		return nil, err
 	}
-	allow, deny, args := d.Permit(role, gitDir)
+	allow, deny, args := d.Permit(role, gitDirs)
 	for _, list := range []struct {
 		flag   string
 		values []string
-	}{{"-arg=", slices.Concat(args, cfg.Providers[provider].Args)}, {"-allow=", allow}, {"-deny=", deny}} {
+	}{{"-arg=", slices.Concat(args, cfg.Providers[provider].Args)}, {"-allow=", allow}, {"-deny=", deny}, {"-env=", env}} {
 		for _, v := range list.values {
 			flags = append(flags, list.flag+v)
 		}

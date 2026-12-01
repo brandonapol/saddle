@@ -235,13 +235,16 @@ func TestCanary(t *testing.T) {
 }
 
 // A worker's turn and the orchestrator's, as Permit spells them. Checked on
-// a real turn by turn.TestRealWorkerTurn.
+// real turns by engine.TestRealWorkerTurns and TestRealOrchestratorTurns.
 func TestPermit(t *testing.T) {
 	for role, want := range map[string][]string{
-		"worker":       {"codex", "exec", "--json", "--sandbox", "workspace-write", "--add-dir", "/repo/.git", "-"},
-		"orchestrator": {"codex", "exec", "--json", "--sandbox", "read-only", "-"},
+		"worker": {"codex", "exec", "--json", "--sandbox", "workspace-write",
+			"--add-dir", "/repo/.git/worktrees/t1", "--add-dir", "/repo/.git/objects", "-"},
+		// No --sandbox: the permission profile is the sandbox.
+		"orchestrator": {"codex", "exec", "--json", "-c", `default_permissions="saddle"`,
+			"-c", `permissions.saddle.filesystem={":root"="read"}`, "-c", "permissions.saddle.network.enabled=true", "-"},
 	} {
-		allow, deny, args := Driver{}.Permit(role, "/repo/.git")
+		allow, deny, args := Driver{}.Permit(role, []string{"/repo/.git/worktrees/t1", "/repo/.git/objects"})
 		got := Driver{}.Start(driver.Turn{Allow: allow, Deny: deny, Args: args}).Argv
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("%s:\n got %q\nwant %q", role, got, want)
