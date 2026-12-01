@@ -1,0 +1,356 @@
+package git
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Repo is the main checkout and the config that says how its tasks'
+// worktrees are made and rebased. Its remote is always origin.
+type Repo struct {
+	Dir        string            // the main checkout
+	Base       string            // the base branch; main when empty
+	Worktrees  string            // the directory that holds one worktree per task
+	Setup      string            // [worktree] setup: a shell command run once in a fresh worktree
+	Include    []string          // [worktree] include: ignored files to copy from the main checkout
+	Regenerate map[string]string // [merge] regenerate: path pattern -> the command that rebuilds it
+	Timeout    time.Duration     // for a network call whose context has no deadline; 2 minutes when zero
+}
+
+// Worktree is one task's branch and directory: the branch and worktree
+// columns of its row.
+type Worktree struct {
+	Branch string
+	Dir    string
+}
+
+// ErrRemoteMoved is returned by Push when the branch on origin is not where
+// this repo last saw it, so the push was refused.
+var ErrRemoteMoved = errors.New("the branch on origin moved since it was last seen")
+
+// setupMarker, in a worktree's own git directory, says its include files
+// were copied and its setup command ran. It goes away with the worktree.
+const setupMarker = "saddle-setup-done"
+
+// fetchMu keeps two tasks from updating origin/<base> at once, which git
+// refuses with "cannot lock ref".
+var fetchMu sync.Mutex
+
+func (r Repo) base() string {
+	if r.Base == "" {
+		return "main"
+	}
+	return r.Base
+}
+
+// run runs one command in dir and returns its trimmed output. Git never
+// prompts, never opens an editor, and never inherits a repository from the
+// environment (as it would when saddle is run from a git hook).
+func run(ctx context.Context, dir, name string, args ...string) (string, error) {
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Dir = dir
+	for _, kv := range os.Environ() {
+		switch key, _, _ := strings.Cut(kv, "="); key {
+		case "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR":
+		default:
+			cmd.Env = append(cmd.Env, kv)
+		}
+	}
+	cmd.Env = append(cmd.Env, "GIT_TERMINAL_PROMPT=0", "GIT_EDITOR=true", "LC_ALL=C")
+	cmd.WaitDelay = 5 * time.Second
+	out, err := cmd.CombinedOutput()
+	text := strings.TrimSpace(string(out))
+	if err != nil {
+		if ctx.Err() != nil {
+			err = ctx.Err()
+		}
+		return text, fmt.Errorf("%s %s (in %s): %w: %s", name, strings.Join(args, " "), dir, err, text)
+	}
+	return text, nil
+}
+
+func git(ctx context.Context, dir string, args ...string) (string, error) {
+	return run(ctx, dir, "git", append([]string{"-c", "core.quotePath=false"}, args...)...)
+}
+
+func lines(out string, err error) ([]string, error) {
+	if err != nil || out == "" {
+		return nil, err
+	}
+	return strings.Split(out, "\n"), nil
+}
+
+// deadline gives a network call a deadline when its caller set none.
+func (r Repo) deadline(ctx context.Context) (context.Context, context.CancelFunc) {
+	if _, ok := ctx.Deadline(); ok {
+		return ctx, func() {}
+	}
+	if r.Timeout > 0 {
+		return context.WithTimeout(ctx, r.Timeout)
+	}
+	return context.WithTimeout(ctx, 2*time.Minute)
+}
+
+// fetch moves origin/<base> to where origin has it now.
+func (r Repo) fetch(ctx context.Context) error {
+	ctx, cancel := r.deadline(ctx)
+	defer cancel()
+	fetchMu.Lock()
+	defer fetchMu.Unlock()
+	b := r.base()
+	_, err := git(ctx, r.Dir, "fetch", "origin", "+refs/heads/"+b+":refs/remotes/origin/"+b)
+	return err
+}
+
+// present reports whether w.Dir is the top of a worktree. A plain directory
+// there would make git act on the checkout around it, so every call that
+// changes a worktree asks first.
+func (w Worktree) present(ctx context.Context) bool {
+	top, err := git(ctx, w.Dir, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return false
+	}
+	a, _ := filepath.EvalSymlinks(top)
+	b, _ := filepath.EvalSymlinks(w.Dir)
+	return a != "" && a == b
+}
+
+func branchExists(ctx context.Context, dir, ref string) bool {
+	_, err := git(ctx, dir, "rev-parse", "--verify", "--quiet", ref)
+	return err == nil
+}
+
+// slug turns a title into the readable tail of a branch name.
+func slug(title string) string {
+	var b strings.Builder
+	for _, c := range strings.ToLower(title) {
+		if b.Len() >= 40 {
+			break
+		}
+		if (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') {
+			b.WriteRune(c)
+		} else if b.Len() > 0 && !strings.HasSuffix(b.String(), "-") {
+			b.WriteByte('-')
+		}
+	}
+	return strings.Trim(b.String(), "-")
+}
+
+// Create fetches and makes the task's worktree on a new branch
+// saddle/t<id>-<slug> cut from origin/<base>, never from another task's
+// branch. Then, once per worktree, it copies the include files and runs the
+// setup command. Called again it finds what is already there and finishes
+// what is missing; a branch that outlived its worktree is checked out again
+// with its commits.
+func (r Repo) Create(ctx context.Context, id int64, title string) (Worktree, error) {
+	if r.Worktrees == "" {
+		return Worktree{}, errors.New("git.Repo.Worktrees is not set")
+	}
+	name := fmt.Sprintf("t%d", id)
+	if s := slug(title); s != "" {
+		name += "-" + s
+	}
+	w := Worktree{Branch: "saddle/" + name, Dir: filepath.Join(r.Worktrees, name)}
+	if err := r.fetch(ctx); err != nil {
+		return w, err
+	}
+	if !w.present(ctx) {
+		// Forget a worktree whose directory was deleted by hand.
+		if _, err := git(ctx, r.Dir, "worktree", "prune"); err != nil {
+			return w, err
+		}
+		args := []string{"worktree", "add", "--no-track", "-b", w.Branch, w.Dir, "origin/" + r.base()}
+		if branchExists(ctx, r.Dir, "refs/heads/"+w.Branch) {
+			args = []string{"worktree", "add", w.Dir, w.Branch}
+		}
+		if _, err := git(ctx, r.Dir, args...); err != nil {
+			return w, err
+		}
+	}
+	gitDir, err := git(ctx, w.Dir, "rev-parse", "--absolute-git-dir")
+	if err != nil {
+		return w, err
+	}
+	marker := filepath.Join(gitDir, setupMarker)
+	if _, err := os.Stat(marker); err == nil {
+		return w, nil
+	}
+	if err := r.copyIncluded(w.Dir); err != nil {
+		return w, err
+	}
+	if r.Setup != "" {
+		if _, err := run(ctx, w.Dir, "sh", "-c", r.Setup); err != nil {
+			return w, fmt.Errorf("[worktree] setup: %w", err)
+		}
+	}
+	return w, os.WriteFile(marker, nil, 0o644)
+}
+
+// copyIncluded copies each [worktree] include path (a file, a directory or
+// a glob, relative to the main checkout) into the worktree at dst. It never
+// replaces a file the worktree already has.
+func (r Repo) copyIncluded(dst string) error {
+	for _, pattern := range r.Include {
+		if !filepath.IsLocal(pattern) {
+			return fmt.Errorf("[worktree] include %q is not a path inside the repo", pattern)
+		}
+		matches, err := filepath.Glob(filepath.Join(r.Dir, pattern))
+		if err != nil {
+			return fmt.Errorf("[worktree] include %q: %w", pattern, err)
+		}
+		for _, src := range matches {
+			rel, err := filepath.Rel(r.Dir, src)
+			if err != nil {
+				return err
+			}
+			to := filepath.Join(dst, rel)
+			if _, err := os.Lstat(to); err == nil {
+				continue
+			}
+			info, err := os.Stat(src)
+			if err != nil {
+				return err
+			}
+			if info.IsDir() {
+				err = os.CopyFS(to, os.DirFS(src))
+			} else if err = os.MkdirAll(filepath.Dir(to), 0o755); err == nil {
+				var data []byte
+				if data, err = os.ReadFile(src); err == nil {
+					err = os.WriteFile(to, data, info.Mode().Perm())
+				}
+			}
+			if err != nil {
+				return fmt.Errorf("[worktree] include %q: %w", pattern, err)
+			}
+		}
+	}
+	return nil
+}
+
+// regenerate returns the command that rebuilds file, or "". A pattern
+// without a slash matches the file's name in any directory (go.sum).
+func (r Repo) regenerate(file string) string {
+	for pattern, command := range r.Regenerate {
+		target := file
+		if !strings.Contains(pattern, "/") {
+			target = path.Base(file)
+		}
+		if ok, _ := path.Match(pattern, target); ok {
+			return command
+		}
+	}
+	return ""
+}
+
+// Rebase fetches and rebases the task's branch onto origin/<base>. It
+// returns nil when the branch is now on top of base. When files conflict it
+// aborts, leaving the branch as it was, and returns them. A conflict in a
+// file with a [merge] regenerate command is not a conflict: the command
+// rebuilds the file, in the file's directory, from base's copy.
+func (r Repo) Rebase(ctx context.Context, w Worktree) (conflicts []string, err error) {
+	if err := r.fetch(ctx); err != nil {
+		return nil, err
+	}
+	if !w.present(ctx) {
+		return nil, fmt.Errorf("no worktree at %s", w.Dir)
+	}
+	_, _ = git(ctx, w.Dir, "rebase", "--abort") // one a crash left half done
+	_, err = git(ctx, w.Dir, "rebase", "origin/"+r.base())
+	for err != nil {
+		unmerged, lerr := lines(git(ctx, w.Dir, "diff", "--name-only", "--diff-filter=U"))
+		for _, f := range unmerged {
+			if r.regenerate(f) == "" {
+				conflicts = append(conflicts, f)
+			}
+		}
+		if lerr == nil && len(unmerged) > 0 && len(conflicts) == 0 {
+			for _, f := range unmerged {
+				if lerr = r.rebuild(ctx, w, f); lerr != nil {
+					break
+				}
+			}
+			if lerr == nil {
+				_, err = git(ctx, w.Dir, "rebase", "--continue")
+				continue
+			}
+		}
+		// Abort with a context of its own: a cancelled ctx must not leave
+		// the worktree in the middle of a rebase.
+		abort, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		_, aerr := git(abort, w.Dir, "rebase", "--abort")
+		cancel()
+		switch {
+		case len(conflicts) > 0 && aerr == nil:
+			sort.Strings(conflicts)
+			return conflicts, nil
+		case lerr != nil:
+			return nil, lerr
+		}
+		return nil, errors.Join(err, aerr)
+	}
+	return nil, nil
+}
+
+// rebuild resolves a conflicted generated file: take base's copy, run the
+// file's command, stage the result.
+func (r Repo) rebuild(ctx context.Context, w Worktree, file string) error {
+	// Base's copy is "ours" in a rebase. It is missing when base deleted the
+	// file; the command then starts from the task's copy.
+	_, _ = git(ctx, w.Dir, "checkout", "--ours", "--", file)
+	command := r.regenerate(file)
+	if _, err := run(ctx, filepath.Join(w.Dir, filepath.Dir(file)), "sh", "-c", command); err != nil {
+		return fmt.Errorf("[merge] regenerate %s: %w", file, err)
+	}
+	_, err := git(ctx, w.Dir, "add", "-A", "--", file)
+	return err
+}
+
+// ChangedFiles lists the files the task's branch changed since it left
+// base, as of the last fetch. It needs no network and no worktree.
+func (r Repo) ChangedFiles(ctx context.Context, w Worktree) ([]string, error) {
+	return lines(git(ctx, r.Dir, "diff", "--name-only", "origin/"+r.base()+"..."+w.Branch))
+}
+
+// Push sends the task's branch to origin, replacing what is there only if
+// origin's branch is where this repo last saw it (its own last push, or
+// absent). Otherwise nothing is pushed and the error is ErrRemoteMoved.
+// Pushing a branch that is already there succeeds.
+func (r Repo) Push(ctx context.Context, w Worktree) error {
+	ctx, cancel := r.deadline(ctx)
+	defer cancel()
+	seen, _ := git(ctx, r.Dir, "rev-parse", "--verify", "--quiet", "refs/remotes/origin/"+w.Branch)
+	ref := "refs/heads/" + w.Branch
+	_, err := git(ctx, r.Dir, "push", "--porcelain", "--force-with-lease="+ref+":"+seen, "origin", ref+":"+ref)
+	if err != nil && strings.Contains(err.Error(), "(stale info)") {
+		return fmt.Errorf("%w: %w", ErrRemoteMoved, err)
+	}
+	return err
+}
+
+// Remove deletes the task's worktree, with anything uncommitted in it, and
+// its local branch. Either may already be gone. The branch on origin is the
+// forge's to delete.
+func (r Repo) Remove(ctx context.Context, w Worktree) error {
+	if w.present(ctx) {
+		if _, err := git(ctx, r.Dir, "worktree", "remove", "--force", w.Dir); err != nil {
+			return err
+		}
+	}
+	if _, err := git(ctx, r.Dir, "worktree", "prune"); err != nil {
+		return err
+	}
+	if !branchExists(ctx, r.Dir, "refs/heads/"+w.Branch) {
+		return nil
+	}
+	_, err := git(ctx, r.Dir, "branch", "-D", w.Branch)
+	return err
+}
