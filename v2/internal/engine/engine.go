@@ -326,6 +326,7 @@ func (e *Engine) observe(snap store.Snapshot, now int64) core.Observation {
 	o.Forge = e.read
 	e.mu.Unlock()
 	e.observeInbox(&o, snap)
+	o.Loops, o.BaseChecks = snap.Loops, snap.Settings[baseChecks].Value
 	return o
 }
 

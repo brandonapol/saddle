@@ -26,7 +26,7 @@ const (
 // Dos is every action Plan may return.
 var Dos = []Do{DoStartTurn, DoCloseDeadAttempt, DoCreateWorktree, DoPublish, DoSetReason, DoProvidersOut,
 	DoDeliver, DoInterrupt, DoNotifyOwner, DoObservePR, DoRequestMerge, DoCancelMerge, DoUpdateBranch,
-	DoRetryFix, DoUnlabel, DoAutopilot, DoWakeOrchestrator}
+	DoRetryFix, DoUnlabel, DoAutopilot, DoWakeOrchestrator, DoFireLoop}
 
 // Action is one thing the engine must do. It is data: Plan returns the same
 // action for as long as the stored state still calls for it, so applying
@@ -122,6 +122,9 @@ type Observation struct {
 	Forge     ForgeRead // the last read of the forge
 	Automerge bool      // the automerge setting: saddle asks the forge to merge
 	Modes     Modes     // the mode settings and budgets
+
+	Loops      []Loop // active, oldest first
+	BaseChecks string // the base.checks setting, green, red or pending: the checks on base's head; "" is not known yet
 }
 
 // NotBefore is when a's retry is due, or 0 if it is not backing off: it
@@ -213,6 +216,11 @@ func Plan(o Observation) []Action {
 		if len(due) == 0 { // nothing yet: it is planned so that the engine wakes when something is
 			out[len(out)-1].After = next
 		}
+	}
+	if steps, next := Loops(o); len(steps) > 0 {
+		add(Action{Do: DoFireLoop}, steps)
+	} else if next > 0 { // planned so that the engine wakes when a loop is due
+		out = append(out, Action{Do: DoFireLoop, After: next})
 	}
 	for _, a := range modes(o) {
 		add(a, a.Arg)

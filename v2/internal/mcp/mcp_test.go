@@ -279,7 +279,7 @@ func TestAToolForTheOtherRoleIsRefused(t *testing.T) {
 	if got := listed("worker"); !slices.Equal(got, []string{"finish", "ask", "status"}) {
 		t.Errorf("a worker is offered %v, want finish, ask and status", got)
 	}
-	want := []string{"status", "tickets", "spawn", "message", "answer", "kill", "retry", "hold", "release", "mode", "ask_owner", "wait"}
+	want := []string{"status", "tickets", "spawn", "message", "answer", "kill", "retry", "hold", "release", "mode", "loop", "ask_owner", "wait"}
 	if got := listed(core.Orchestrator); !slices.Equal(got, want) {
 		t.Errorf("the orchestrator is offered %v, want %v", got, want)
 	}
