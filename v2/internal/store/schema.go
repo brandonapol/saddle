@@ -2,7 +2,17 @@ package store
 
 // migrations are applied in order; PRAGMA user_version records how many have
 // run. They are forward-only: never edit one that has shipped, add another.
-var migrations = []string{schemaV1, schemaV2, schemaV3}
+var migrations = []string{schemaV1, schemaV2, schemaV3, schemaV4}
+
+// schemaV4: what a worker said when it called finish, kept for publishing,
+// and the difficulty a task is routed by.
+const schemaV4 = `
+ALTER TABLE tasks ADD COLUMN difficulty TEXT NOT NULL DEFAULT '';
+CREATE TABLE finishes(
+  task INTEGER PRIMARY KEY REFERENCES tasks(id), status TEXT NOT NULL, summary TEXT NOT NULL,
+  pr_title TEXT NOT NULL, pr_body TEXT NOT NULL, at INTEGER NOT NULL
+);
+`
 
 // Times are Unix milliseconds. JSON columns hold arrays. A task's id is an
 // integer shown as t<id>.

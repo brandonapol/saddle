@@ -12,6 +12,7 @@ import (
 	"runtime/debug"
 
 	"github.com/brandonapol/saddle/v2/internal/core"
+	"github.com/brandonapol/saddle/v2/internal/mcp"
 	"github.com/brandonapol/saddle/v2/internal/store"
 	"github.com/brandonapol/saddle/v2/internal/tui"
 )
@@ -42,7 +43,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) > 0 && args[0] == "usage" {
 		return usage(args[1:], stdout, stderr)
 	}
-	fmt.Fprintln(stderr, "usage: saddle2 version | states | up [--trace file] | turn <attempt> | usage [--since 24h] [--json]")
+	if len(args) == 1 && args[0] == "mcp" {
+		return mcp.Main(context.Background(), os.Getenv, buildID(), os.Stdin, stdout, stderr)
+	}
+	fmt.Fprintln(stderr, "usage: saddle2 version | states | up [--trace file] | turn <attempt> | usage [--since 24h] [--json] | mcp")
 	fmt.Fprintln(stderr, "Saddle v2 is under construction: see docs/v2/ARCHITECTURE.md.")
 	return 2
 }

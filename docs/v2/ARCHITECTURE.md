@@ -105,7 +105,9 @@ A reviewer can check code against these.
   agent left in the background survives it. The files a driver asks for go
   in the attempt's directory beside the log, `logs/<task>/<attempt>/`.
 - **`saddle mcp`** is a stdio MCP server started by an agent CLI. It reads
-  its role and task from env and works on the database directly.
+  its role, task and state directory from env (`SADDLE_ROLE`, `SADDLE_TASK`,
+  `SADDLE_STATE`) and works on the database directly: every tool writes rows
+  and returns, and none calls the forge, git or an agent.
 - **`saddle up`** is the TUI: a reader with a few row writes.
 - **`saddle <command>`** (spawn, message, answer, kill, retry, hold, mode,
   loop, status, logs, attach, doctor) writes rows and exits.
@@ -131,7 +133,8 @@ the newer one takes the lock. Turns carry on.
 ```
 tasks      id, ticket, title, prompt, role, state, reason, since,
            provider, model, session, branch, worktree, pr, touches (json),
-           after (json), fix_attempts, held, created
+           after (json), fix_attempts, held, created, difficulty
+finishes   task, status, summary, pr_title, pr_body, at   -- the last `finish`
 attempts   id, task, provider, model, argv, resume_argv, pid, started,
            ended, outcome, detail, tokens_in, tokens_out, cost, session
 inbox      id, to_task, from, kind, body, created, delivered_attempt

@@ -78,7 +78,7 @@ func closing() Script {
 
 // Finishes is a clean turn: the worker calls finish with status done.
 func Finishes() Script {
-	call := Call("finish", `{"status":"done","summary":"did it","title":"A change","body":"What changed."}`)
+	call := Call("finish", `{"status":"done","summary":"did it","pr_title":"A change","pr_body":"What changed."}`)
 	return append(append(opening(), call), closing()...)
 }
 
