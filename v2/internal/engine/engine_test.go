@@ -683,8 +683,12 @@ func TestATurnWhoseWrapperWasKilledIsClosedAndTheTaskCarriesOn(t *testing.T) {
 	w := newWorld(t)
 	id := w.spawn("Hang", fake.Hangs())
 	w.start(w.o)
-	snap := w.until("the turn's CLI is running", func(snap store.Snapshot) bool {
-		return len(snap.Running) == 1 && snap.Running[0].PID > 0
+	// The wrapper is killed only once it has stored the session. Killed
+	// between reading the session from the stream and storing it, it leaves
+	// a task with no session, whose next turn is a first turn: it gets the
+	// brief again, which here is the script that hangs.
+	snap := w.until("the turn's CLI is running and its session is stored", func(snap store.Snapshot) bool {
+		return len(snap.Running) == 1 && snap.Running[0].PID > 0 && task(snap, id).Session != ""
 	})
 	if err := syscall.Kill(snap.Running[0].PID, syscall.SIGKILL); err != nil {
 		t.Fatal(err)
