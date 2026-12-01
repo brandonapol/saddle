@@ -2,7 +2,7 @@ package store
 
 // migrations are applied in order; PRAGMA user_version records how many have
 // run. They are forward-only: never edit one that has shipped, add another.
-var migrations = []string{schemaV1}
+var migrations = []string{schemaV1, schemaV2}
 
 // Times are Unix milliseconds. JSON columns hold arrays. A task's id is an
 // integer shown as t<id>.
@@ -153,3 +153,7 @@ CREATE TABLE events(
 );
 CREATE INDEX events_ts ON events(ts);
 `
+
+// The session an attempt's usage was counted in, for a CLI that reports a
+// session's running total (AddUsage).
+const schemaV2 = `ALTER TABLE attempts ADD COLUMN session TEXT NOT NULL DEFAULT ''`

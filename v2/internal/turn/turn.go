@@ -344,7 +344,7 @@ func (r *run) play(ctx context.Context, msgs []store.Message) driver.Outcome {
 func (r *run) record(d driver.Driver, t driver.Turn, e driver.Event) {
 	switch {
 	case e.Kind == driver.Usage:
-		r.note(r.s.Tx(r.ctx, func(x *store.Tx) error { return x.AddUsage(r.att.ID, e.In, e.Out, e.Cost) }))
+		r.note(r.s.Tx(r.ctx, func(x *store.Tx) error { return x.AddUsage(r.att.ID, e.In, e.Out, e.Cost, e.Total) }))
 	case e.Kind == driver.Session && e.Session != "":
 		r.note(r.s.Tx(r.ctx, func(x *store.Tx) error {
 			task, err := x.Task(r.att.Task)

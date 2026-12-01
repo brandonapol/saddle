@@ -174,7 +174,7 @@ func (d Driver) Parse(raw []byte) []driver.Event {
 	case "turn.failed":
 		return []driver.Event{d.failure(l.Error.Message)}
 	case "turn.completed":
-		return []driver.Event{{Kind: driver.Usage, In: l.Usage.In, Out: l.Usage.Out}, {Kind: driver.End}}
+		return []driver.Event{{Kind: driver.Usage, In: l.Usage.In, Out: l.Usage.Out, Total: true}, {Kind: driver.End}}
 	}
 	return nil
 }

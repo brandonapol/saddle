@@ -17,7 +17,7 @@ const (
 	Session Kind = "session" // the id a later turn resumes with
 	Text    Kind = "text"    // something the agent said
 	Tool    Kind = "tool"    // a tool the agent called
-	Usage   Kind = "usage"   // tokens and cost not reported before; they add up
+	Usage   Kind = "usage"   // tokens and cost not reported before; they add up, unless Total
 	Error   Kind = "error"   // the CLI reported a failure
 	End     Kind = "end"     // the CLI said its turn is over
 )
@@ -42,6 +42,7 @@ type Event struct {
 	In      int64   `json:"in,omitempty"`      // usage: input tokens
 	Out     int64   `json:"out,omitempty"`     // usage: output tokens
 	Cost    float64 `json:"cost,omitempty"`    // usage: dollars
+	Total   bool    `json:"total,omitempty"`   // usage: In and Out are the session's running total, not what is new
 	Err     ErrKind `json:"error,omitempty"`   // error: its kind
 	Reset   int64   `json:"reset,omitempty"`   // quota error: unix time it resets; 0 if unknown
 }

@@ -133,7 +133,7 @@ tasks      id, ticket, title, prompt, role, state, reason, since,
            provider, model, session, branch, worktree, pr, touches (json),
            after (json), fix_attempts, held, created
 attempts   id, task, provider, model, argv, resume_argv, pid, started,
-           ended, outcome, detail, tokens_in, tokens_out, cost
+           ended, outcome, detail, tokens_in, tokens_out, cost, session
 inbox      id, to_task, from, kind, body, created, delivered_attempt
 questions  id, task, body, options (json), asked, answer, answered_by
 tickets    forge_id, title, body, approved_by, difficulty, touches,
@@ -194,6 +194,17 @@ only those six events, one `end` at most and nothing after it.
 | MCP | `--mcp-config <file>` | generated `config.toml` | generated agent definition, `--agent <file>` |
 | unattended | allow and deny lists on the command line | sandbox flags | `--allow` / `--deny` |
 
+- **Usage comes from the stream.** Each `usage` event is added to its
+  attempt and to the `usage` row of that minute, task, provider and model
+  (`store.AddUsage`). No transcript is read. A usage event marked `total`
+  carries the session's running total, which is what codex prints on every
+  turn: the store takes off what the attempts of that session already hold
+  (`attempts.session`). A CLI that reports no cost is priced when the rows
+  are read, from `[providers.<name>.price]`, and the figure is marked an
+  estimate. `core.Window` sums a provider's quota period, the
+  `[providers.<name>] window` that ends now, and gives its share of the
+  provider's `budget`; `saddle usage` prints `core.Totals`, per task and
+  provider.
 - **A turn** is one invocation with one prompt. The first prompt is the task
   brief. Later prompts are the task's undelivered inbox rows.
 - **A worker finishes by calling the MCP tool `finish`** with

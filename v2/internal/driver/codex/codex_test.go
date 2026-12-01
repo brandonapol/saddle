@@ -88,7 +88,7 @@ func TestCommands(t *testing.T) {
 func TestParse(t *testing.T) {
 	d := Driver{}
 	got := d.Parse([]byte(`{"type":"turn.completed","usage":{"input_tokens":17081,"cached_input_tokens":11392,"output_tokens":5}}`))
-	want := []driver.Event{{Kind: driver.Usage, In: 17081, Out: 5}, {Kind: driver.End}}
+	want := []driver.Event{{Kind: driver.Usage, In: 17081, Out: 5, Total: true}, {Kind: driver.End}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("turn.completed = %+v, want %+v", got, want)
 	}

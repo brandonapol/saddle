@@ -309,7 +309,7 @@ func TestInboxDeliversOnceAndDedups(t *testing.T) {
 			return err
 		}
 		for range 2 {
-			if err := x.AddUsage(att, 100, 20, 0.25); err != nil {
+			if err := x.AddUsage(att, 100, 20, 0.25, false); err != nil {
 				return err
 			}
 		}
@@ -540,7 +540,7 @@ func TestMigrateBacksUpAndRefusesANewerDatabase(t *testing.T) {
 	tx(t, s, func(x *Tx) error { return x.Set("k", "v", "test") })
 	_ = s.Close()
 
-	// A second migration, as a later version would add.
+	// One more migration, as a later version would add.
 	old := migrations
 	migrations = append(append([]string{}, old...), "ALTER TABLE tasks ADD COLUMN extra TEXT NOT NULL DEFAULT ''")
 	s, err = Open(dir)
@@ -554,9 +554,9 @@ func TestMigrateBacksUpAndRefusesANewerDatabase(t *testing.T) {
 		return nil
 	})
 	_ = s.Close()
-	baks, _ := filepath.Glob(filepath.Join(dir, DBFile+".bak-schema1-*"))
+	baks, _ := filepath.Glob(filepath.Join(dir, fmt.Sprintf("%s.bak-schema%d-*", DBFile, len(old))))
 	if len(baks) != 1 {
-		t.Errorf("want one backup of schema 1 before migrating, found %v", baks)
+		t.Errorf("want one backup of schema %d before migrating, found %v", len(old), baks)
 	}
 
 	// The older binary now refuses, and says why.

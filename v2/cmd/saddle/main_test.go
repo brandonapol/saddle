@@ -2,8 +2,14 @@ package main
 
 import (
 	"bytes"
+	"context"
+	"encoding/json"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/brandonapol/saddle/v2/internal/core"
+	"github.com/brandonapol/saddle/v2/internal/store"
 )
 
 func TestVersionPrintsTheBuildID(t *testing.T) {
@@ -45,5 +51,60 @@ func TestStatesPrintsTheTransitionTable(t *testing.T) {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("states output lacks %q", want)
 		}
+	}
+}
+
+func TestUsagePrintsTokensAndCostPerTaskAndProvider(t *testing.T) {
+	dir := t.TempDir()
+	s, err := store.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Now = func() time.Time { return time.Now().Add(-2 * time.Hour) }
+	err = s.Tx(context.Background(), func(x *store.Tx) error {
+		task, err := x.CreateTask(store.Task{Title: "a task"})
+		if err != nil {
+			return err
+		}
+		for _, provider := range []string{"claude", "codex"} {
+			att, err := x.StartAttempt(store.Attempt{Task: task.ID, Provider: provider})
+			if err != nil {
+				return err
+			}
+			if err := x.AddUsage(att, 1200, 300, 0.5, false); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = s.Close()
+
+	var out, errb bytes.Buffer
+	if code := run([]string{"usage", "--state", dir}, &out, &errb); code != 0 {
+		t.Fatalf("exit %d, stderr %q", code, errb.String())
+	}
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	if len(lines) != 3 || strings.Join(strings.Fields(lines[1]), " ") != "t1 claude 1200 300 $0.50" ||
+		strings.Join(strings.Fields(lines[2]), " ") != "t1 codex 1200 300 $0.50" {
+		t.Errorf("usage printed:\n%s", out.String())
+	}
+	out.Reset()
+	if code := run([]string{"usage", "--state", dir, "--json"}, &out, &errb); code != 0 {
+		t.Fatalf("--json: exit %d, stderr %q", code, errb.String())
+	}
+	var got []core.Usage
+	want := core.Usage{Task: 1, Provider: "claude", In: 1200, Out: 300, Cost: 0.5}
+	if err := json.Unmarshal(out.Bytes(), &got); err != nil || len(got) != 2 || got[0] != want {
+		t.Errorf("--json printed %s (%v), want two totals, the first %+v", out.String(), err, want)
+	}
+	out.Reset()
+	if code := run([]string{"usage", "--state", dir, "--since", "1h", "--json"}, &out, &errb); code != 0 || strings.TrimSpace(out.String()) != "[]" {
+		t.Errorf("--since 1h: exit %d, printed %q; want an empty list", code, out.String())
+	}
+	if code := run([]string{"usage", "extra"}, &out, &errb); code != 2 {
+		t.Errorf("an argument: exit %d, want 2", code)
 	}
 }

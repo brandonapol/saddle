@@ -20,6 +20,7 @@ import (
 
 	"github.com/brandonapol/saddle/v2/internal/core"
 	"github.com/brandonapol/saddle/v2/internal/driver"
+	"github.com/brandonapol/saddle/v2/internal/driver/codex"
 	"github.com/brandonapol/saddle/v2/internal/driver/fake"
 	"github.com/brandonapol/saddle/v2/internal/store"
 )
@@ -555,5 +556,69 @@ func TestTheWrapperOutlivesTheEngineThatStartedIt(t *testing.T) {
 	eventually(t, "the attempt has ended", func() bool { att, _ := w.read(); return att.Ended != 0 })
 	if att := w.wantEnd(driver.OK, "", core.Working, "unfinished"); att.TokensIn != 1200 {
 		t.Errorf("tokens in = %d, want the 1200 reported after the engine died", att.TokensIn)
+	}
+}
+
+// replay is the codex driver reading a recorded stream instead of the CLI.
+type replay struct{ codex.Driver }
+
+func (replay) Name() string { return "codex-replay" }
+
+func (replay) Start(driver.Turn) driver.Cmd {
+	return driver.Cmd{Argv: []string{"cat", "../driver/codex/testdata/mcp.jsonl"}}
+}
+
+func (replay) Resume(driver.Turn, string) driver.Cmd {
+	return driver.Cmd{Argv: []string{"cat", "../driver/codex/testdata/resume.jsonl"}}
+}
+
+// Codex reports a session's running total on every turn (#979): the resume
+// fixture is the second turn of the mcp fixture's session, 69,525 input
+// tokens after the first and 122,683 after the second.
+func TestAResumedCodexTurnCountsOnlyItsOwnTokens(t *testing.T) {
+	driver.Register(replay{})
+	w := newWorld(t, "codex-replay", fake.Unfinished())
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.tx(func(x *store.Tx) error { // the fixtures' paths are relative to this package
+		task, err := x.Task(w.task)
+		if err != nil {
+			return err
+		}
+		task.Worktree = wd
+		return x.PutTask(task, "worktree", wd)
+	})
+	if err := w.run(context.Background(), nil); err != nil {
+		t.Fatal(err)
+	}
+	if att, _ := w.read(); att.Outcome != "ok" || att.TokensIn != 69525 || att.TokensOut != 249 {
+		t.Fatalf("first turn = %s, %d in, %d out; want ok, 69525 and 249", att.Outcome, att.TokensIn, att.TokensOut)
+	}
+	w.tx(func(x *store.Tx) (err error) {
+		w.attempt, err = x.StartAttempt(store.Attempt{Task: w.task, Provider: "codex-replay"})
+		return err
+	})
+	if err := w.run(context.Background(), nil); err != nil {
+		t.Fatal(err)
+	}
+	att, _ := w.read()
+	if !slices.Contains(att.Argv, "../driver/codex/testdata/resume.jsonl") || att.Outcome != "ok" {
+		t.Fatalf("second turn: argv %q, outcome %s; want the session resumed and ok", att.Argv, att.Outcome)
+	}
+	if att.TokensIn != 122683-69525 || att.TokensOut != 388-249 {
+		t.Errorf("resumed turn = %d in, %d out; want what it added, %d and %d", att.TokensIn, att.TokensOut, 122683-69525, 388-249)
+	}
+	rows, err := w.s.Usage(context.Background(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sum core.Usage
+	for _, r := range rows {
+		sum.In, sum.Out, sum.Cost = sum.In+r.In, sum.Out+r.Out, sum.Cost+r.Cost
+	}
+	if sum.In != 122683 || sum.Out != 388 || sum.Cost != 0 {
+		t.Errorf("the task's usage = %+v, want the session's total, 122683 in and 388 out, and no cost", sum)
 	}
 }
