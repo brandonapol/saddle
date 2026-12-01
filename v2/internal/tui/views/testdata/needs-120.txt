@@ -1,0 +1,36 @@
+ saddle  brandonapol/saddle · main ✓ green   1 board  2 detail  3 needs you ▲ 2                    engine ● tick 2s ago 
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ ┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓ 
+ ┃ ▲ QUESTION  t16 · codex driver                                                                        asked 9m ago ┃ 
+ ┃ codex exec reads MCP servers only from its config file. To give each turn its own saddle MCP entry without         ┃ 
+ ┃ touching your ~/.codex, I can point CODEX_HOME at a per-attempt directory that copies your auth. Is that           ┃ 
+ ┃ acceptable?                                                                                                        ┃ 
+ ┃                                                                                                                    ┃ 
+ ┃ 1 Yes, per-attempt CODEX_HOME   2 No, pass it with -c flags only   e type an answer                                ┃ 
+ ┃  ┌──────────────────────────────────────────────────────────────────────────────────────────────────────────────┐  ┃ 
+ ┃  │ › Yes, per-attempt CODEX_HOME█                                                                               │  ┃ 
+ ┃  └──────────────────────────────────────────────────────────────────────────────────────────────────────────────┘  ┃ 
+ ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛ 
+ ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐ 
+ │ ▲ REVIEW  t13 · forge: GitHub over gh                                                          #1001 · waiting 41m │ 
+ │ The repo's rules ask for an approving review before this merges. Its checks are green.                             │ 
+ │ Holding up: t18 repo rules and PR validation (after t13).                                                          │ 
+ │                                                                                                                    │ 
+ │ o open the PR in the browser   enter attach to t13                                                                 │ 
+ └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘ 
+                                                                                                                        
+  NOTHING ELSE IS WAITING ON YOU                                                                                        
+  retrying    push t17: remote rejected, lease stale · attempt 2, next in 40s                                           
+  providers   claude, codex, grok available                                                                             
+  budget      no new turn starts at 85% of any provider's quota period, or at 23:00                                     
+                                                                                                                        
+  A question the orchestrator cannot answer comes here. Nothing here stops other tasks.                                 
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ a autopilot on  i infinite off  g automerge on  p pause off  - + slots 3/4              claude 62%  codex 18%  grok 9% 
+ enter send · esc back · ctrl+c quit, work continues                                                                    

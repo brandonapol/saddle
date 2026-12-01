@@ -6,6 +6,7 @@ import (
 	"io"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -26,6 +27,21 @@ type Config struct {
 	LogPath func(task int64) string
 	// Panes are the screen, left to right. Nil is a task list and a log.
 	Panes []Pane
+	// Screen, when set, is the only pane and draws the whole terminal: the
+	// header, the layout and the footer are its own (internal/tui/views).
+	Screen Pane
+	// Theme gives the terminal its ground and text colours. Nil leaves them.
+	Theme *Theme
+	// Readable turns one line of a log into the lines to show, or none. The
+	// reader goroutine calls it. Nil shows the log as it is written.
+	Readable func(raw string) []string
+	// Tool runs one of saddle's tools as the owner (mcp.Do), for the writes
+	// that have one. The writer goroutine calls it. Nil writes the rows here.
+	Tool func(ctx context.Context, name string, args map[string]any) (summary string, err error)
+	// Attach takes the terminal to a task's agent, and OpenPR shows a PR in
+	// the browser. The writer goroutine calls them. Nil is not available yet.
+	Attach func(ctx context.Context, task int64) error
+	OpenPR func(ctx context.Context, pr int64) error
 	// Trace, when set, gets one line of timings per frame.
 	Trace io.Writer
 }
@@ -35,6 +51,7 @@ type Config struct {
 type State struct {
 	Snap  store.Snapshot // the latest; never changed in place
 	Seq   int            // snapshots taken so far: 0 until the first arrives
+	Now   int64          // the time to draw ages from, Unix milliseconds: the reader's clock
 	Gaps  int            // snapshots that reported a gap: drop anything built up from events
 	Tasks []store.Task   // Snap.Live, then Snap.Ended
 	Rows  []render.Row   // one per task, for a render.List
@@ -44,6 +61,8 @@ type State struct {
 	Width, Height int // the terminal; 0 until it reports its size
 	Log           *render.Log
 	Status        string // the last write's result, or a read error
+
+	also *atomic.Int64 // the reader's second log
 }
 
 // Task is the selected task; ok is false when there are none.
@@ -78,6 +97,8 @@ type Model struct {
 	Frames int // frames drawn so far
 
 	panes    []Pane
+	full     bool // the one pane draws the whole terminal
+	theme    *Theme
 	reader   *Reader
 	writes   chan Action
 	trace    *tracer
@@ -89,8 +110,12 @@ func New(cfg Config) *Model {
 	if len(cfg.Panes) == 0 {
 		cfg.Panes = []Pane{&TaskPane{}, LogPane{}}
 	}
-	m := &Model{S: &State{Log: &render.Log{}}, panes: cfg.Panes, writes: make(chan Action, 64),
-		reader: &Reader{src: cfg.Source, logPath: cfg.LogPath}}
+	m := &Model{S: &State{Log: &render.Log{}}, panes: cfg.Panes, writes: make(chan Action, 64), theme: cfg.Theme,
+		reader: &Reader{src: cfg.Source, logPath: cfg.LogPath, readable: cfg.Readable}}
+	m.S.also = &m.reader.also
+	if cfg.Screen != nil {
+		m.panes, m.full = []Pane{cfg.Screen}, true
+	}
 	if cfg.Trace != nil {
 		m.trace = &tracer{ch: make(chan frameTime, 1024)}
 	}
@@ -109,7 +134,7 @@ func Run(ctx context.Context, cfg Config, opts ...tea.ProgramOption) error {
 			p.Send(SnapshotMsg{Err: err})
 		}
 	})
-	wg.Go(func() { writeLoop(ctx, cfg.Source, m.writes, p.Send) })
+	wg.Go(func() { writeLoop(ctx, cfg, m.writes, p.Send) })
 	if m.trace != nil {
 		wg.Go(func() { m.trace.run(ctx, cfg.Trace) })
 	}
@@ -131,12 +156,18 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		s.Width, s.Height = msg.Width, msg.Height
 	case SnapshotMsg:
 		m.swap(msg)
+		m.tell(msg)
+	case ClockMsg:
+		s.Now = msg.At
+		m.tell(msg)
 	case LogMsg:
 		if msg.Task == m.followed {
 			if msg.Reset {
 				s.Log.Reset()
 			}
 			s.Log.Append(msg.Lines...)
+		} else {
+			m.tell(msg) // the other log the reader follows: a pane asked for it
 		}
 	case ResultMsg:
 		s.Status = msg.String()
@@ -182,7 +213,7 @@ func (m *Model) swap(msg SnapshotMsg) {
 		return
 	}
 	was, _ := s.Task()
-	s.Snap, s.Tasks, s.Rows = msg.Snap, msg.Tasks, msg.Rows
+	s.Snap, s.Tasks, s.Rows, s.Now = msg.Snap, msg.Tasks, msg.Rows, msg.Snap.At
 	s.Seq++
 	if msg.Snap.Gap {
 		s.Gaps++
@@ -194,6 +225,23 @@ func (m *Model) swap(msg SnapshotMsg) {
 		}
 	}
 	s.Select(s.Selected)
+}
+
+// tell passes every pane a message that is not the owner's input: a new
+// snapshot, the clock, or lines of a log other than the selected task's.
+func (m *Model) tell(msg tea.Msg) {
+	for _, p := range m.panes {
+		_, acts := p.Update(m.S, msg)
+		m.queue(acts)
+	}
+}
+
+// Also has the reader follow a second log, the orchestrator's. Its lines
+// reach the panes as LogMsgs. A pane calls it: it only stores the id.
+func (s *State) Also(task int64) {
+	if s.also != nil {
+		s.also.Store(task)
+	}
 }
 
 // queue hands actions to the writer goroutine without waiting for it.
@@ -223,6 +271,10 @@ func (m *Model) layout() (rects []rect, width int) {
 		width, height = Narrow, 24 // before the terminal has said
 	}
 	rects = make([]rect, len(m.panes))
+	if m.full {
+		rects[0] = rect{0, 0, width, height}
+		return rects, width
+	}
 	h, n := max(height-chrome, 1), len(m.panes)
 	if width < Narrow || n == 1 {
 		rects[m.S.Focus] = rect{0, 2, width, h}
@@ -260,6 +312,16 @@ func (m *Model) View() tea.View {
 	start := time.Now()
 	s := m.S
 	rects, width := m.layout()
+	if m.full {
+		v := tea.NewView(m.panes[0].Render(s, width, rects[0].h))
+		v.AltScreen, v.MouseMode = true, tea.MouseModeCellMotion
+		if m.theme != nil {
+			v.BackgroundColor, v.ForegroundColor = m.theme.Ground, m.theme.Fore
+		}
+		m.Frames++
+		m.trace.frame(start)
+		return v
+	}
 	var b strings.Builder
 	b.Grow((width + 8) * (rects[s.Focus].h + chrome))
 	b.WriteString(bold.Render(render.Fit(fmt.Sprintf("saddle  %d live  %d ended  %d questions",

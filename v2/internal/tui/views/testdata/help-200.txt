@@ -1,0 +1,50 @@
+ saddle  brandonapol/saddle · main ✓ green   1 board  2 detail  3 needs you ▲ 2                                                                                                    engine ● tick 2s ago 
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ KEYS                                                                                                                                                                                                   
+ j  down    next task or card                                                                       e          type an answer                                                                           
+ k  up      the one before                                                                          [          log: the turn before                                                                     
+ 1          the board                                                                               ]          log: the turn after                                                                      
+ 2          the selected task's detail                                                              G  end     log: follow the tail                                                                     
+ 3          what needs you                                                                          pgup       scroll back                                                                              
+ 4          chat with the orchestrator                                                              pgdown     scroll on                                                                                
+ tab        to the chat, or next view                                                               a          autopilot on or off                                                                      
+ enter      attach to the task's agent                                                              i          infinite on or off                                                                       
+ m          message the task                                                                        g          automerge on or off                                                                      
+ M          interrupt it and message                                                                p          pause on or off                                                                          
+ r          retry a blocked task                                                                    -          one slot fewer                                                                           
+ h          hold the task, or release                                                               +  =       one slot more                                                                            
+ x          kill the task, after y                                                                  ?          this help                                                                                
+ o          open its PR in the browser                                                              esc        close, or back to the board                                                              
+ space      show or hide ended tasks                                                                ctrl+c  q  quit; work continues                                                                     
+ 1-9        pick an option to answer                                                                                                                                                                    
+                                                                                                                                                                                                        
+                                                                                                                                                                                                        
+                                                                                                                                                                                                        
+                                                                                                                                                                                                        
+                                                                                                                                                                                                        
+                                                                                                                                                                                                        
+                                                                                                                                                                                                        
+                                                                                                                                                                                                        
+                                                                                                                                                                                                        
+                                                                                                                                                                                                        
+                                                                                                                                                                                                        
+                                                                                                                                                                                                        
+                                                                                                                                                                                                        
+                                                                                                                                                                                                        
+                                                                                                                                                                                                        
+                                                                                                                                                                                                        
+                                                                                                                                                                                                        
+                                                                                                                                                                                                        
+                                                                                                                                                                                                        
+                                                                                                                                                                                                        
+                                                                                                                                                                                                        
+                                                                                                                                                                                                        
+                                                                                                                                                                                                        
+                                                                                                                                                                                                        
+                                                                                                                                                                                                        
+                                                                                                                                                                                                        
+                                                                                                                                                                                                        
+                                                                                                                                                                                                        
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ a autopilot on  i infinite off  g automerge on  p pause off  - + slots 3/4                                                             claude ██████████ 62%  codex ██████████ 18%  grok ██████████ 9% 
+ any key closes the help                                                                                                                                                                                

@@ -66,9 +66,27 @@ type LogMsg struct {
 
 // Reader is the one goroutine that reads for the TUI.
 type Reader struct {
-	src     Source
-	logPath func(task int64) string
-	follow  atomic.Int64
+	src      Source
+	logPath  func(task int64) string
+	readable func(raw string) []string
+	follow   atomic.Int64
+	also     atomic.Int64 // a second log to follow: the orchestrator's
+}
+
+// ClockMsg is the time, once a second, so that ages drawn from a snapshot
+// that has not changed still grow.
+type ClockMsg struct{ At int64 }
+
+// shown is a LogMsg with its lines made readable.
+func (r *Reader) shown(msg LogMsg) LogMsg {
+	if r.readable != nil {
+		raw := msg.Lines
+		msg.Lines = make([]string, 0, len(raw))
+		for _, line := range raw {
+			msg.Lines = append(msg.Lines, r.readable(line)...)
+		}
+	}
+	return msg
 }
 
 // Follow says whose log to tail. The update loop calls it: it only stores
@@ -84,7 +102,8 @@ func (r *Reader) Run(ctx context.Context, send func(tea.Msg)) error {
 		return err
 	}
 	var cursor int64
-	var log tail
+	var log, also tail
+	polls := 0
 	read := func() {
 		snap, err := r.src.Snapshot(ctx, cursor)
 		if err != nil {
@@ -97,7 +116,7 @@ func (r *Reader) Run(ctx context.Context, send func(tea.Msg)) error {
 		// the cursor restarts from it and the log is read again.
 		cursor = snap.Cursor
 		if snap.Gap {
-			log = tail{}
+			log, also = tail{}, tail{}
 		}
 		send(NewSnapshotMsg(snap))
 	}
@@ -115,7 +134,15 @@ func (r *Reader) Run(ctx context.Context, send func(tea.Msg)) error {
 			read()
 		case <-tick.C:
 			if msg, ok := log.poll(r.follow.Load(), r.logPath); ok {
-				send(msg)
+				send(r.shown(msg))
+			}
+			if task := r.also.Load(); task != 0 && task != r.follow.Load() {
+				if msg, ok := also.poll(task, r.logPath); ok {
+					send(r.shown(msg))
+				}
+			}
+			if polls++; polls%int(time.Second/Poll) == 0 {
+				send(ClockMsg{At: time.Now().UnixMilli()})
 			}
 		}
 	}

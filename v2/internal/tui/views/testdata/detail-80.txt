@@ -1,0 +1,30 @@
+ saddle   1 board  2 detail  3 ▲ 2  4 chat                    main ✓ · engine ● 
+────────────────────────────────────────────────────────────────────────────────
+ t15 · claude driver  working: fixing red CI on #1002                           
+ ticket   #959 · standard               agent    codex·sol · turn 3 · 3m        
+ PR       #1002 · ✕ lint ✓ test ✓ build fixes    1 of 2                         
+ branch   saddle/t15-claude-driver      touches  v2/internal/driver/claude/**   
+ routed   codex: first in the standard list with quota, 1 turn running          
+────────────────────────────────────────────────────────────────────────────────
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+ ── turn ended · ok · finish(done) ──────────────────────────────────────────── 
+ ── turn started · 16:42 ────────────────────────────────────────────────────── 
+ The lint job flags parseResult. It was replaced by parseEnd in the last commit 
+ and I left the old function behind. Removing it.                               
+ ▸ read v2/internal/driver/claude/parse.go                                      
+ ▸ edit v2/internal/driver/claude/parse.go  -14                                 
+ ▸ run make -C v2 check                                                         
+ Lint passes locally. Finishing.                                                
+ ▸ finish done · Remove the unused parser the lint job flagged                  
+ following ▼                                                                    
+────────────────────────────────────────────────────────────────────────────────
+ autopilot on  infinite off  automerge on  slots 3/4                 claude 62% 
+ j k select · enter attach · m message · M interrupt and message · ? help       

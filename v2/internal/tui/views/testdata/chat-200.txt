@@ -1,0 +1,50 @@
+ saddle  brandonapol/saddle · main ✓ green   1 board  2 detail  3 needs you ▲ 2                                                                                                    engine ● tick 2s ago 
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ◐ WORKING 3                                                                                                     │ ORCHESTRATOR · claude·sonnet                                                        
+  t14  store: schema and change feed                          claude·opus     first turn                      12m │                                                                                     
+  t15  claude driver                                          codex·sol       fixing red CI on #1002           3m │                                                                                     
+  t17  worktrees and branches                                 grok            fixing conflict on #1004         1m │                                                                                     
+                                                                                                                  │                                                                                     
+  ◆ PR OPEN 3                                                                                                     │                                                                                     
+  t11  scaffold the v2 module                                 #998            checks 4 of 6 running            6m │                                                                                     
+  t12  driver contract and fake driver                        #999            green, auto-merge requested      1m │                                                                                     
+  t13  forge: GitHub over gh                                  #1001           ▲ waiting on your review        41m │                                                                                     
+                                                                                                                  │                                                                                     
+  ▲ BLOCKED 1                                                                                                     │                                                                                     
+  t16  codex driver                                           claude·sonnet   ▲ question for you               9m │                                                                                     
+                                                                                                                  │                                                                                     
+  ○ READY 3                                                                                                       │                                                                                     
+  t18  repo rules and PR validation                           hard            after t13 merges                41m │                                                                                     
+  t19  engine: observe, plan, apply                           hard            touches overlap t14             12m │                                                                                     
+  t20  usage from the streams                                 mechanical      waiting for a slot               2m │                                                                                     
+                                                                                                                  │                                                                                     
+  ✓ MERGED today 5 ▸ space to expand                                                                              │                                                                                     
+  ✕ CLOSED today 1 ▸                                                                                              │                                                                                     
+                                                                                                                  │                                                                                     
+                                                                                                                  │                                                                                     
+                                                                                                                  │                                                                                     
+                                                                                                                  │                                                                                     
+                                                                                                                  │                                                                                     
+                                                                                                                  │                                                                                     
+                                                                                                                  │                                                                                     
+                                                                                                                  │ you                                                                                 
+                                                                                                                  │ Work through the v2 tickets in order. Keep four slots full.                         
+                                                                                                                  │                                                                                     
+                                                                                                                  │ orchestrator                                                                        
+                                                                                                                  │ Started t14, t15 and t17. t19 waits because it touches the store package t14 is     
+                                                                                                                  │ writing. t18 waits for the forge PR to merge.                                       
+                                                                                                                  │                                                                                     
+                                                                                                                  │ ── t12 published #999 · checks green · auto-merge requested                         
+                                                                                                                  │ ── t15 #1002 red: lint. Sent back to t15, attempt 1 of 2                            
+                                                                                                                  │                                                                                     
+                                                                                                                  │ orchestrator                                                                        
+                                                                                                                  │ Two things need you. t16 asks whether the codex driver may write a per-attempt      
+                                                                                                                  │ CODEX_HOME.                                                                         
+                                                                                                                  │ And #1001 needs a review, since branch protection requires one.                     
+                                                                                                                  │                                                                                     
+                                                                                                                  │ ┌─────────────────────────────────────────────────────────────────────────────────┐ 
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────│ │ › yes█                                                                          │ 
+ t14 · ticket #958 · touches v2/internal/store/** · branch saddle/t14-store · turn 1, 48k tokens                  │ └─────────────────────────────────────────────────────────────────────────────────┘ 
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ a autopilot on  i infinite off  g automerge on  p pause off  - + slots 3/4                                                             claude ██████████ 62%  codex ██████████ 18%  grok ██████████ 9% 
+ enter send · esc back · ctrl+c quit, work continues                                                                                                                                                    

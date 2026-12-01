@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -186,7 +188,7 @@ func TestTypingAMessageQueuesOneWriteAndTheWriterDoesIt(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	results := make(chan tea.Msg, 4)
-	go writeLoop(ctx, c, m.writes, func(msg tea.Msg) { results <- msg })
+	go writeLoop(ctx, Config{Source: c}, m.writes, func(msg tea.Msg) { results <- msg })
 	res := (<-results).(ResultMsg)
 	if res.Err != nil || res.Action != (Action{Do: Message, Task: 1, Text: "q hi"}) {
 		t.Fatalf("result %+v; want message t1 %q done", res, "q hi")
@@ -220,7 +222,7 @@ func TestTheWriterDoesEveryKindOfAction(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	in, results := make(chan Action, 8), make(chan tea.Msg, 8)
-	go writeLoop(ctx, c, in, func(msg tea.Msg) { results <- msg })
+	go writeLoop(ctx, Config{Source: c}, in, func(msg tea.Msg) { results <- msg })
 	do := func(a Action) error {
 		in <- a
 		return (<-results).(ResultMsg).Err
@@ -297,5 +299,97 @@ func TestTraceWritesOneLinePerFrame(t *testing.T) {
 	var n, at, msgs, update, view int
 	if _, err := fmt.Sscan(lines[1], &n, &at, &msgs, &update, &view); err != nil || n != 1 || msgs != 2 {
 		t.Errorf("first frame line %q: frame %d took in %d messages (err %v); want frame 1, 2 messages", lines[1], n, msgs, err)
+	}
+}
+
+// TestTheWriterRunsToolsAndSaysWhatIsNotAvailable: a write that has a tool
+// runs it, as the command line would; slots, which has none, is a row
+// written here; attach and open say they wait on another ticket.
+func TestTheWriterRunsToolsAndSaysWhatIsNotAvailable(t *testing.T) {
+	c := seed(t, 1)
+	var ran []string
+	cfg := Config{Source: c, Tool: func(_ context.Context, name string, args map[string]any) (string, error) {
+		ran = append(ran, fmt.Sprint(name, " ", args))
+		return name + " ran", nil
+	}}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	in, results := make(chan Action, 8), make(chan tea.Msg, 8)
+	go writeLoop(ctx, cfg, in, func(msg tea.Msg) { results <- msg })
+	for _, k := range []struct {
+		a    Action
+		want string
+	}{
+		{Action{Do: Message, Task: 1, Text: "hi", Interrupt: true}, "message ran"},
+		{Action{Do: Answer, Task: 1, Question: 7, Text: "yes"}, "answer ran"},
+		{Action{Do: Command, Task: 1, Event: core.Hold}, "hold ran"},
+		{Action{Do: Mode, Key: "pause", Text: "on"}, "mode ran"},
+		{Action{Do: Mode, Key: store.Workers, Text: "5"}, "workers = 5: done"},
+		{Action{Do: Attach, Task: 1}, "attach is not available yet"},
+		{Action{Do: OpenPR, Task: 1, Question: 12}, "opening a PR in the browser is not available yet"},
+	} {
+		in <- k.a
+		if got := (<-results).(ResultMsg).String(); got != k.want {
+			t.Errorf("%s: the result reads %q; want %q", k.a, got, k.want)
+		}
+	}
+	want := []string{"message map[body:hi interrupt:true task:t1]", "answer map[answer:yes question:7]", "hold map[task:t1]", "mode map[name:pause value:on]"}
+	if fmt.Sprint(ran) != fmt.Sprint(want) {
+		t.Errorf("the tools ran as %q; want %q", ran, want)
+	}
+	if v := snapshot(t, c).Snap.Settings[store.Workers]; v.Value != "5" || v.UpdatedBy != "owner" {
+		t.Errorf("the slots setting is %+v", v)
+	}
+	attached := make(chan int64, 1)
+	cfg.Attach = func(_ context.Context, task int64) error { attached <- task; return nil }
+	ctx2, cancel2 := context.WithCancel(context.Background())
+	defer cancel2()
+	in2 := make(chan Action, 1)
+	go writeLoop(ctx2, cfg, in2, func(msg tea.Msg) { results <- msg })
+	in2 <- Action{Do: Attach, Task: 1}
+	if r := (<-results).(ResultMsg); r.Err != nil || <-attached != 1 {
+		t.Errorf("attach with a function: %+v", r)
+	}
+}
+
+// TestTheReaderMakesLogsReadableFollowsASecondLogAndSendsTheClock: what
+// the views need of the reader beyond the foundation.
+func TestTheReaderMakesLogsReadableFollowsASecondLogAndSendsTheClock(t *testing.T) {
+	c := seed(t, 2)
+	dir := t.TempDir()
+	for task, text := range map[int]string{1: "selected\nskip me\n", 2: "second\n"} {
+		path := filepath.Join(dir, fmt.Sprintf("t%d", task))
+		if err := os.MkdirAll(path, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(path, "1.jsonl"), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m := New(Config{Source: c, LogPath: NewestLog(dir), Readable: func(raw string) []string {
+		if raw == "skip me" {
+			return nil
+		}
+		return []string{"read: " + raw}
+	}})
+	m.reader.Follow(1)
+	m.S.Also(2)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	got := make(chan tea.Msg, 64)
+	go func() { _ = m.reader.Run(ctx, func(msg tea.Msg) { got <- msg }) }()
+	seen := map[string]bool{}
+	for !seen["1 [read: selected]"] || !seen["2 [read: second]"] || !seen["clock"] {
+		select {
+		case <-ctx.Done():
+			t.Fatalf("the reader sent only %v", seen)
+		case msg := <-got:
+			switch msg := msg.(type) {
+			case LogMsg:
+				seen[fmt.Sprint(msg.Task, " ", msg.Lines)] = true
+			case ClockMsg:
+				seen["clock"] = msg.At > 0
+			}
+		}
 	}
 }

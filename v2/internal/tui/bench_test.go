@@ -240,7 +240,7 @@ func TestLoad(t *testing.T) {
 	p := tea.NewProgram(m, tea.WithContext(ctx), tea.WithInput(nil), tea.WithOutput(&out),
 		tea.WithWindowSize(benchW, benchH), tea.WithoutSignals())
 	go func() { _ = m.reader.Run(ctx, p.Send) }()
-	go writeLoop(ctx, c, m.writes, p.Send)
+	go writeLoop(ctx, Config{Source: c}, m.writes, p.Send)
 	go m.trace.run(ctx, &trace)
 	go func() {
 		for msg := range sent {

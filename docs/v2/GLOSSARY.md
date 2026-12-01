@@ -135,6 +135,24 @@ One meaning per word. This is the v2 vocabulary ([ARCHITECTURE.md](ARCHITECTURE.
   it is read. The TUI draws only from the latest one.
 - **pane**: one region of the TUI's screen, such as the task list or a
   log. Under 80 columns one pane shows at a time.
+- **view**: what the body of the screen shows, chosen by its number: the
+  board, the detail, needs you, and, under 100 columns, the chat.
+- **board**: the view that lists every live task grouped by state, with
+  today's merged and closed tasks collapsed below.
+- **detail**: the view of the selected task: its facts and its log by turn.
+- **needs you**: the view of what waits on the owner, and the count of it
+  in the header: open questions, PRs that wait for a review, and tasks
+  `blocked: gave_up` or `blocked: turn_failed`. It is a view, not a state.
+- **card**: one thing in needs you, with the keys that settle it.
+- **chat**: the orchestrator's conversation: what the owner sent it and
+  what it said and did, with a box to type in. Sending is an inbox row.
+- **modes strip**: the line that shows each mode with its key, the slots
+  and each provider's usage of its quota period.
+- **key map**: the one table of keys. The views look keys up in it and the
+  help overlay is drawn from it.
+- **theme**: the one value every colour comes from.
+- **phrase**: a task's state and reason in plain words, as a row shows it
+  ("after t13 merges"). The TUI never shows a raw reason.
 - **frame**: one drawing of the whole screen.
 - **render budget**: the most operations (frames, calls into the store,
   rows and log lines drawn) one event in the TUI may cost. Tests check it
