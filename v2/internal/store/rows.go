@@ -5,6 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
+
 	"github.com/brandonapol/saddle/v2/internal/core"
 )
 
@@ -246,6 +249,12 @@ func (t *Tx) Transition(id int64, e core.Event) (Task, []core.Effect, error) {
 		task.State, task.Reason, task.Since, task.FixAttempts, task.Held, task.PR, id); err != nil {
 		return task, nil, err
 	}
+	if slices.Contains(effects, core.WakeOrchestrator) { // the row is what wakes it
+		at := strings.TrimSuffix(task.State+": "+task.Reason, ": ")
+		if err := t.tell(task, "task", "", fmt.Sprintf("%s %q is now %s.", task.Name(), task.Title, at)); err != nil {
+			return task, nil, err
+		}
+	}
 	return task, effects, t.AddEvent(id, string(e.Kind), e.Arg)
 }
 
@@ -381,14 +390,19 @@ func (t *Tx) Deliver(task, through, attempt int64) error {
 	return err
 }
 
-// Ask records a question and returns its id.
+// Ask records a question and returns its id. A worker's question is also
+// put in the orchestrator's inbox.
 func (t *Tx) Ask(task int64, body string, options []string) (int64, error) {
 	res, err := t.tx.Exec("INSERT INTO questions(task, body, options, asked) VALUES(?,?,?,?)",
 		task, body, toJSON(options), t.now)
 	if err != nil {
 		return 0, err
 	}
-	return res.LastInsertId()
+	id, err := res.LastInsertId()
+	if err != nil {
+		return 0, err
+	}
+	return id, t.route(task, id, body, options)
 }
 
 // Answer answers an open question. It reports false when the question was

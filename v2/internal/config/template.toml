@@ -45,6 +45,13 @@ label = "saddle:ready"                 # the label that approves a ticket
 #approve = "owner"                     # tickets filed in infinite mode wait for the owner; unset = approved
 every = "15m"                          # the least time between two wakes to find more work
 
+[questions]
+escalate_after = "10m"                 # a worker's question the orchestrator has not answered is the owner's after this
+
+[notify]                               # the owner is told once of each question that is theirs and each blocked task
+#desktop = true                        # a desktop notification (notify-send, or osascript on macOS)
+#webhook = "https://hooks.example/x"   # a URL that is sent {"text": "..."}
+
 [budget]                               # all unset = no budget
 #share = 0.8                           # no new turn on a provider past this share of its budget
 #until = 2027-01-01T18:00:00Z          # no new turn after this time

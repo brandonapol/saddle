@@ -37,6 +37,9 @@ var appliers = map[core.Do]applier{
 	core.DoPublish:          {(*Engine).publish, 30 * time.Minute},
 	core.DoSetReason:        {(*Engine).setReason, time.Minute},
 	core.DoProvidersOut:     {(*Engine).providersOut, time.Minute},
+	core.DoDeliver:          {(*Engine).deliver, time.Minute},
+	core.DoInterrupt:        {(*Engine).interrupt, time.Minute},
+	core.DoNotifyOwner:      {(*Engine).notifyOwner, time.Minute},
 	doObserveForge:          {(*Engine).observeForge, time.Minute},
 }
 
@@ -115,7 +118,7 @@ func (e *Engine) startTurn(ctx context.Context, a core.Action) error {
 		if t.Provider != "" && t.Provider != provider {
 			note = fmt.Sprintf("You are taking over this task's branch from %s, which is out. The work so far is in this worktree: read `git log` and `git status` before you go on.", t.Provider)
 			t.Session = "" // the session was the other provider's: this turn gets the brief again
-		} else if t.Reason == "new" && t.Session != "" {
+		} else if t.Reason == "new" && t.Session != "" && t.Role != core.Orchestrator { // a woken orchestrator has its messages
 			note = "Carry on with this task from where your last turn stopped."
 		}
 		if note != "" {
@@ -129,6 +132,9 @@ func (e *Engine) startTurn(ctx context.Context, a core.Action) error {
 			return err
 		}
 		if attempt, err = x.StartAttempt(store.Attempt{Task: a.Task, Provider: provider, Model: model}); err != nil {
+			return err
+		}
+		if err := brief(x, t, note == ""); err != nil {
 			return err
 		}
 		if e.o.Forge != nil && t.Role != core.Orchestrator {

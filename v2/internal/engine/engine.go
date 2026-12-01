@@ -44,6 +44,8 @@ type Options struct {
 	// Preflight is doctor, run once in the background when the engine starts.
 	Preflight func(context.Context)
 
+	desktop func(ctx context.Context, text string) error // tests: in place of the desktop notification
+
 	step func(string)                 // tests: called between the steps of an action, and after each one
 	tick func(now int64, applied int) // tests: called at the end of each tick
 }
@@ -91,6 +93,9 @@ func Run(ctx context.Context, s *store.Store, o Options) error {
 	}
 	if o.Clock == nil {
 		o.Clock = realClock{}
+	}
+	if o.desktop == nil {
+		o.desktop = desktop
 	}
 	if o.Exe == "" {
 		exe, err := os.Executable()
@@ -264,6 +269,7 @@ func (e *Engine) observe(snap store.Snapshot, now int64) core.Observation {
 	e.mu.Lock()
 	o.PRs = e.prs
 	e.mu.Unlock()
+	e.observeInbox(&o, snap)
 	return o
 }
 

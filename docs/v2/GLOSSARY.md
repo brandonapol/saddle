@@ -82,9 +82,16 @@ One meaning per word. This is the v2 vocabulary ([ARCHITECTURE.md](ARCHITECTURE.
 - **interrupt**: stop the running turn so a message is delivered now.
 - **question**: something an agent asked with `ask` or `ask_owner`. It
   goes to the orchestrator first, then to the owner. It has an **answer**.
+- **escalate**: a worker's question becomes the owner's because the
+  orchestrator left it unanswered for `[questions] escalate_after`. It is a
+  time on the question's row; nothing is set when it passes.
+- **notification**: what tells the owner, outside saddle, of a question
+  that is theirs or a task that is blocked: `[notify] desktop` and
+  `webhook`. Sent once for each.
 - **attach**: open the real CLI on a task's session, for a human. No turn
   starts for that task meanwhile.
-- **wake**: start an orchestrator turn because something needs it.
+- **wake**: start an orchestrator turn because something needs it: there
+  is a message in its inbox.
 
 ## Scheduling and landing
 

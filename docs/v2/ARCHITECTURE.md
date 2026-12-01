@@ -156,6 +156,13 @@ In `internal/engine` and `internal/core/plan.go` (#968):
   only for an attempt whose log shows none ever ran. `CreateWorktree`
   calls `git.Repo.Create` and stores the result on the task's row, once.
   `CloseDeadAttempt` is `turn.Alive`. `Publish` is under "Publishing".
+- **The inbox's actions** (#970). `Deliver` sends a blocked or published
+  task that has undelivered messages back to work, with the `message`
+  event; `StartTurn` then gives them to its turn. `Interrupt` sends SIGTERM
+  to the wrapper of a running turn whose task was sent an interrupt, then
+  makes the interrupt an ordinary message, so it is not planned twice.
+  `NotifyOwner` sends the notifications that are due and adds their keys to
+  `settings.notified`. See "Messages, questions and notifications" below.
 - **Adding an action** is a constant in `core.Dos`, a case in `core.Plan`,
   an apply function, and its row in the engine's `appliers` table. A test
   fails when an action has no apply function.
@@ -263,6 +270,49 @@ only those six events, one `end` at most and nothing after it.
   read-only git and `gh`, and may not edit files.
 - Each driver has contract tests on recorded streams, and a nightly canary
   runs one real turn per installed CLI, because their formats change.
+
+### Messages, questions and notifications
+
+In `internal/core/inbox.go`, `internal/engine/deliver.go` and
+`internal/store/inbox.go` (#970):
+
+- **Once.** `startTurn` records the attempt and marks the task's undelivered
+  messages as delivered by it in one transaction, and the wrapper's prompt
+  is the rows that carry its attempt id. An engine that dies anywhere
+  leaves either no attempt and the messages undelivered, or an attempt that
+  owns them, which the next engine starts and does not make again.
+- **A turn nobody read.** An attempt that ended as a crash with no pid
+  recorded never started its CLI, so nothing read its prompt: the next
+  turn of the task takes its messages back (`store.Requeue`). A CLI that
+  did start is taken to have read its prompt, and is not told twice.
+- **A turn that ended without `finish` or `ask`.** The engine puts a
+  message saying so in the task's inbox in the transaction that records
+  the follow-up attempt (`core.Unfinished`), unless that turn is another
+  provider taking the task over, which is told that instead.
+- **One cause, one message.** An engine message carries a key
+  (`ci:<head sha>`, `conflict:<main sha>`); `store.Send` drops a second
+  message to the same task with the same key, delivered or not.
+- **The orchestrator's inbox.** A transition whose effects include
+  `wake_orchestrator` (a task merged, closed or blocked) puts one row in
+  the orchestrator's inbox in the same transaction, and `store.Ask` puts a
+  worker's question there. That row is the wake: `Plan` starts a turn for an
+  orchestrator that is `ready`, not held, and has undelivered messages. A
+  held orchestrator is not woken, which is how an owner's own session
+  (`saddle connect`, `wait`) keeps the inbox to itself.
+- **Escalation is a time, not a state.** `core.OwnersAt` is when a question
+  is the owner's: when it was asked for `ask_owner`, and `[questions]
+  escalate_after` later for a worker's. The TUI and `status` compare it
+  with the clock; an answer at any time ends it.
+- **Notifications.** `core.Notices` lists what the owner is told of: each
+  open question from the time it is theirs, and each task that is blocked on
+  something other than a question (`gave_up`, `turn_failed`). `NotifyOwner`
+  sends each by `[notify] desktop` (`notify-send`, `osascript` on macOS)
+  and `webhook` (a POST of `{"text": ...}`), then records its key. A send
+  that fails is retried with the action's backoff; an engine that dies
+  between a send and the record sends that one again.
+- **The owner's commands.** `saddle2 message [--interrupt] <task> <body>`
+  and `saddle2 answer <question> <answer>` call the orchestrator's `message`
+  and `answer` tools as the owner.
 
 ### The orchestrator
 

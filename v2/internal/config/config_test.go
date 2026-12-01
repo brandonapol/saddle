@@ -31,6 +31,7 @@ func defaults() Config {
 		Forge:     Forge{CLI: "gh", Interval: 30 * time.Second},
 		Tickets:   Tickets{Label: "saddle:ready"},
 		Infinite:  Infinite{Every: 15 * time.Minute},
+		Questions: Questions{EscalateAfter: 10 * time.Minute},
 		Providers: map[string]Provider{"claude": provider, "codex": provider, "grok": grok},
 	}
 }
@@ -107,6 +108,7 @@ func TestEveryKeyRoundTripsFromTheTemplate(t *testing.T) {
 	want.Merge = Merge{Method: "squash", FixAttempts: 2, Regenerate: map[string]string{"go.sum": "go mod tidy"}}
 	want.CI = CI{Flaky: []string{"e2e"}, Required: Required{Names: []string{"test", "lint"}}}
 	want.Infinite = Infinite{Approve: "owner", Every: 15 * time.Minute}
+	want.Notify = Notify{Desktop: true, Webhook: "https://hooks.example/x"}
 	want.Budget = Budget{Share: 0.8, Until: time.Date(2027, 1, 1, 18, 0, 0, 0, time.UTC), Tasks: 20}
 	want.Route = Route{
 		Hard:       []string{"claude:opus", "codex:sol"},
@@ -148,6 +150,8 @@ cli = "none"
 interval = "1m"
 [tickets]
 label = "go"
+[questions]
+escalate_after = "90s"
 [providers.grok]
 verified = true
 [providers.local]
@@ -167,6 +171,7 @@ in = 1.5
 	want.CI.Required = Required{Forge: true}
 	want.Forge = Forge{CLI: "none", Interval: time.Minute}
 	want.Tickets.Label = "go"
+	want.Questions.EscalateAfter = 90 * time.Second
 	want.Providers["grok"] = Provider{Window: 5 * time.Hour, Verified: true}
 	want.Providers["local"] = Provider{Window: 24 * time.Hour, Args: []string{"-q"}, Verified: true}
 	want.Providers["codex"] = Provider{Window: 5 * time.Hour, Verified: true, Price: Price{In: 1.5}}

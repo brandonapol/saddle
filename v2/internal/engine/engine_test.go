@@ -488,8 +488,8 @@ func TestATurnIsStartedWithTheTasksPendingMessages(t *testing.T) {
 		if len(first) != 1 || first[0].Body != "and mind the tests" {
 			t.Errorf("attempt 1 was started to deliver %+v; want the owner's message", first)
 		}
-		if second, _ := x.Delivered(2); len(second) != 0 {
-			t.Errorf("attempt 2 was given %+v again", second)
+		if second, _ := x.Delivered(2); len(second) != 1 || second[0].Body != core.Unfinished {
+			t.Errorf("attempt 2 was given %+v; want only the engine's note that the turn ended without finish", second)
 		}
 		return err
 	})

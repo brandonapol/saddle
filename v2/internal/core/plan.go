@@ -23,7 +23,8 @@ const (
 )
 
 // Dos is every action Plan may return.
-var Dos = []Do{DoStartTurn, DoCloseDeadAttempt, DoCreateWorktree, DoPublish, DoSetReason, DoProvidersOut}
+var Dos = []Do{DoStartTurn, DoCloseDeadAttempt, DoCreateWorktree, DoPublish, DoSetReason, DoProvidersOut,
+	DoDeliver, DoInterrupt, DoNotifyOwner}
 
 // Action is one thing the engine must do. It is data: Plan returns the same
 // action for as long as the stored state still calls for it, so applying
@@ -76,6 +77,9 @@ type ObservedTask struct {
 	Touches  []string
 	After    []int64
 	Route    RouteTask
+
+	Pending   int64 // the id of its newest undelivered message; 0 if it has none
+	Interrupt bool  // one of them asks for the running turn to be stopped
 }
 
 // ObservedAttempt is an attempt with no outcome yet.
@@ -114,6 +118,11 @@ type Observation struct {
 	Providers []Provider
 	Routes    Routes
 	OutTold   string
+
+	Questions     []ObservedQuestion // unanswered, oldest first
+	EscalateAfter int64              // [questions] escalate_after, in milliseconds
+	Notify        bool               // [notify] names a way to tell the owner
+	Notified      map[string]bool    // the notices already sent: settings.notified
 }
 
 // NotBefore is when a's retry is due, or 0 if it is not backing off: it
@@ -138,6 +147,9 @@ func wantsTurn(t ObservedTask) bool { return t.State == Working && t.Reason != "
 // Schedule says which ready tasks start. One that stays ready gets an action
 // only when its stored reason is not the scheduler's, so a task that waits
 // is written once and then left alone.
+//
+// A task with undelivered messages and no turn gets one (#970): a blocked or
+// published task goes back to work, and the orchestrator is woken.
 func Plan(o Observation) []Action {
 	var out []Action
 	add := func(a Action, inputs ...any) {
@@ -161,6 +173,8 @@ func Plan(o Observation) []Action {
 	for _, a := range o.Attempts {
 		has[a.Task] = true
 		switch t := tasks[a.Task]; {
+		case a.Alive && t.Interrupt:
+			add(Action{Do: DoInterrupt, Task: a.Task, Attempt: a.ID}, a.ID)
 		case a.Alive:
 		case !a.Started && wantsTurn(t): // the engine died before it started the wrapper
 			add(Action{Do: DoStartTurn, Task: a.Task, Attempt: a.ID}, t.Reason, t.Since)
@@ -170,8 +184,11 @@ func Plan(o Observation) []Action {
 	}
 	for _, t := range o.Tasks {
 		worker := t.Role != Orchestrator
+		do, mail := inbox(t)
 		switch {
 		case has[t.ID]: // nothing more for it until that attempt ends
+		case mail:
+			add(Action{Do: do, Task: t.ID}, t.Reason, t.Since)
 		case t.State == Working && t.Reason == "publishing":
 			add(Action{Do: DoPublish, Task: t.ID}, t.Since)
 		case wantsTurn(t) && worker && t.Worktree == "":
@@ -183,6 +200,12 @@ func Plan(o Observation) []Action {
 			add(Action{Do: DoStartTurn, Task: t.ID}, t.Reason, t.Since)
 		case starts[t.ID].Reason != "" && starts[t.ID].Reason != t.Reason:
 			add(Action{Do: DoSetReason, Task: t.ID, Arg: starts[t.ID].Reason}, starts[t.ID].Reason)
+		}
+	}
+	if due, next := Unsent(o); o.Notify && (len(due) > 0 || next > 0) {
+		add(Action{Do: DoNotifyOwner}, due)
+		if len(due) == 0 { // nothing yet: it is planned so that the engine wakes when something is
+			out[len(out)-1].After = next
 		}
 	}
 	return out

@@ -29,6 +29,8 @@ type Config struct {
 	Forge     Forge               `toml:"forge"`
 	Tickets   Tickets             `toml:"tickets"`
 	Infinite  Infinite            `toml:"infinite"`
+	Questions Questions           `toml:"questions"`
+	Notify    Notify              `toml:"notify"`
 	Budget    Budget              `toml:"budget"`
 	Route     Route               `toml:"route"`
 	Providers map[string]Provider `toml:"providers"` // always holds claude, codex and grok
@@ -79,6 +81,14 @@ type (
 	Infinite struct {
 		Approve string        `toml:"approve"` // "owner" = filed tickets wait for the owner; "" = approved
 		Every   time.Duration `toml:"every"`   // the least time between two wakes to find work
+	}
+	Questions struct {
+		EscalateAfter time.Duration `toml:"escalate_after"` // a worker's question is the owner's after this long unanswered
+	}
+	// Notify is how the owner is told, once, of a question that is theirs or a blocked task.
+	Notify struct {
+		Desktop bool   `toml:"desktop"` // a desktop notification
+		Webhook string `toml:"webhook"` // a URL that is sent {"text": ...}; "" = none
 	}
 	// Budget is the limit past which no new turn starts. Zero is no budget.
 	Budget struct {
@@ -138,6 +148,7 @@ func parse(text string) (Config, error) {
 		Forge:     Forge{CLI: "gh", Interval: 30 * time.Second},
 		Tickets:   Tickets{Label: "saddle:ready"},
 		Infinite:  Infinite{Every: 15 * time.Minute},
+		Questions: Questions{EscalateAfter: 10 * time.Minute},
 		Providers: map[string]Provider{"claude": {}, "codex": {}, "grok": {}},
 	}
 	md, err := toml.Decode(text, &c)
@@ -150,7 +161,7 @@ func parse(text string) (Config, error) {
 	if u := md.Undecoded(); len(u) > 0 {
 		return c, fmt.Errorf("unknown key %s; the nearest known key is %s", u[0], nearest(u[0]))
 	}
-	durations := []toml.Key{{"turn", "idle_timeout"}, {"turn", "grace"}, {"forge", "interval"}, {"infinite", "every"}}
+	durations := []toml.Key{{"turn", "idle_timeout"}, {"turn", "grace"}, {"forge", "interval"}, {"infinite", "every"}, {"questions", "escalate_after"}}
 	for name, p := range c.Providers {
 		if !md.IsDefined("providers", name, "window") {
 			p.Window = 5 * time.Hour
