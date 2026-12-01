@@ -27,6 +27,13 @@ One meaning per word. This is the v2 vocabulary ([ARCHITECTURE.md](ARCHITECTURE.
   orchestrator turn.
 - **driver**: the code that knows how to start, resume and read one agent
   CLI. Not "adapter" or "harness".
+- **stream event**: one thing a driver read from a turn's output:
+  `session`, `text`, `tool`, `usage`, `error` or `end`. A line the driver
+  does not know is kept raw in the attempt's log and is no stream event.
+  Not a row of the `events` audit log.
+- **outcome**: how a turn ended: `ok`, `quota` (with the reset time if the
+  CLI gave one), `auth`, `crash`, `timeout` or `interrupted`. `ok` says the
+  CLI ran and exited, not that the worker finished.
 - **provider**: whose CLI and quota a turn runs on: `claude`, `codex` or
   `grok`. A provider is *available* or *out* (until a reset time).
 - **engine**: the one process per repo that observes, plans and applies.

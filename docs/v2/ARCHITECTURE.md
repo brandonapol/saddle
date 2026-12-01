@@ -174,9 +174,15 @@ type Driver interface {
     Start(t Turn) Cmd                   // argv, env, files to write first
     Resume(t Turn, session string) Cmd
     Parse(line []byte) []Event          // text, tool, session, usage, error, end
-    Classify(exit int, tail []Event) Outcome // ok, quota(reset), auth, crash
+    Classify(exit int, tail []Event) Outcome // ok, quota(reset), auth, crash, interrupted
 }
 ```
+
+A `Turn` names two directories: the worktree the CLI runs in, and the
+attempt's own directory, where the files a `Cmd` asks for (an MCP config, for
+example) are written, so nothing saddle generates lands in the worktree. A
+stream normaliser wraps `Parse` and holds what every driver's stream obeys:
+only those six events, one `end` at most and nothing after it.
 
 | | claude | codex | grok |
 |---|---|---|---|
