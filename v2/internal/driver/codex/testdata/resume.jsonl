@@ -1,0 +1,9 @@
+{"type":"thread.started","thread_id":"01a2319d-50c0-7692-9c9d-b9e8f2bd9e09"}
+{"type":"turn.started"}
+{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"I’ll create the file with the requested patch tool, then record completion."}}
+{"type":"item.started","item":{"id":"item_1","type":"file_change","changes":[{"path":"/scratch/repo/y.txt","kind":"add"}],"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_1","type":"file_change","changes":[{"path":"/scratch/repo/y.txt","kind":"add"}],"status":"completed"}}
+{"type":"item.started","item":{"id":"item_2","type":"mcp_tool_call","server":"saddle","tool":"finish","arguments":{"status":"done","summary":"created"},"result":null,"error":null,"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_2","type":"mcp_tool_call","server":"saddle","tool":"finish","arguments":{"status":"done","summary":"created"},"result":{"content":[{"type":"text","text":"recorded for task 7"}],"structured_content":null},"error":null,"status":"completed"}}
+{"type":"item.completed","item":{"id":"item_3","type":"agent_message","text":"ok"}}
+{"type":"turn.completed","usage":{"input_tokens":122683,"cached_input_tokens":109568,"cache_write_input_tokens":0,"output_tokens":388,"reasoning_output_tokens":25}}
