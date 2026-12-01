@@ -69,6 +69,9 @@ func newMachine(t *testing.T) *machine {
 		if args[1] == "-i" {
 			return []byte("HTTP/2.0 200 OK\r\nX-Oauth-Scopes: " + m.scopes + "\r\n\r\n{}\n"), m.signedIn
 		}
+		if strings.Contains(args[1], "/rules/branches/") {
+			return []byte("[]"), nil // no ruleset
+		}
 		return []byte(m.settings), nil
 	}
 	t.Cleanup(func() { askForge = old })
@@ -160,8 +163,8 @@ func TestDoctorOnAHealthyMachine(t *testing.T) {
 	if after := state(); after != before {
 		t.Errorf("doctor changed the checkout or origin:\n%s\nwas\n%s", after, before)
 	}
-	if strings.Join(m.asked, "; ") != "api -i; api graphql" {
-		t.Errorf("the forge was asked %q, want who is signed in and the repo's settings, once each", m.asked)
+	if strings.Join(m.asked, "; ") != "api -i; api graphql; api repos/{owner}/{repo}/rules/branches/main?per_page=100" {
+		t.Errorf("the forge was asked %q, want who is signed in, the repo's settings and base's rules, once each", m.asked)
 	}
 	// The local half, which the engine stores first, asks nothing of the
 	// forge, of origin or of a provider's CLI.

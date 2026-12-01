@@ -10,9 +10,9 @@ import (
 // one apply function for each, and a test fails when one is missing.
 type Do string
 
-// The actions. Later tickets add RequestMerge, UpdateBranch,
-// ApplyPRObservation, RemoveWorktree, Label, NotifyOwner, WakeOrchestrator,
-// SyncTickets and FireLoop here and plan them in Plan.
+// The actions. The ones that keep PRs moving are in merge.go. Later tickets
+// add RemoveWorktree, Label, NotifyOwner, WakeOrchestrator, SyncTickets and
+// FireLoop here and plan them in Plan.
 const (
 	DoStartTurn        Do = "start_turn"         // give a ready task its slot; start, or start again, a turn's wrapper
 	DoCloseDeadAttempt Do = "close_dead_attempt" // end an attempt whose wrapper died
@@ -24,7 +24,7 @@ const (
 
 // Dos is every action Plan may return.
 var Dos = []Do{DoStartTurn, DoCloseDeadAttempt, DoCreateWorktree, DoPublish, DoSetReason, DoProvidersOut,
-	DoDeliver, DoInterrupt, DoNotifyOwner}
+	DoDeliver, DoInterrupt, DoNotifyOwner, DoObservePR, DoRequestMerge, DoCancelMerge, DoUpdateBranch}
 
 // Action is one thing the engine must do. It is data: Plan returns the same
 // action for as long as the stored state still calls for it, so applying
@@ -97,14 +97,6 @@ type ObservedRetry struct {
 	NextAt    int64
 }
 
-// ObservedPR is an open PR on one of saddle's branches. Plan does not read
-// them yet: #973 does.
-type ObservedPR struct {
-	Number  int64
-	Branch  string
-	HeadSHA string
-}
-
 // Observation is everything Plan decides from: the database, the running
 // turns, the forge and the time, as the engine read them for one tick.
 type Observation struct {
@@ -114,7 +106,6 @@ type Observation struct {
 	Tasks    []ObservedTask // live tasks, oldest first
 	Attempts []ObservedAttempt
 	Retries  []ObservedRetry
-	PRs      []ObservedPR
 	// What the scheduler routes by, and the reset last recorded for every
 	// provider being out.
 	Providers []Provider
@@ -125,6 +116,9 @@ type Observation struct {
 	EscalateAfter int64              // [questions] escalate_after, in milliseconds
 	Notify        bool               // [notify] names a way to tell the owner
 	Notified      map[string]bool    // the notices already sent: settings.notified
+
+	Forge     ForgeRead // the last read of the forge
+	Automerge bool      // the automerge setting: saddle asks the forge to merge
 }
 
 // NotBefore is when a's retry is due, or 0 if it is not backing off: it
@@ -184,6 +178,7 @@ func Plan(o Observation) []Action {
 			add(Action{Do: DoCloseDeadAttempt, Task: a.Task, Attempt: a.ID}, a.ID)
 		}
 	}
+	prs := o.prActions()
 	for _, t := range o.Tasks {
 		worker := t.Role != Orchestrator
 		do, mail := inbox(t)
@@ -191,6 +186,8 @@ func Plan(o Observation) []Action {
 		case has[t.ID]: // nothing more for it until that attempt ends
 		case mail && !t.Attached:
 			add(Action{Do: do, Task: t.ID}, t.Reason, t.Since)
+		case prs[t.ID].Do != "":
+			add(prs[t.ID], prs[t.ID].Do, prs[t.ID].Arg, prs[t.ID].Inputs)
 		case t.State == Working && t.Reason == "publishing":
 			add(Action{Do: DoPublish, Task: t.ID}, t.Since)
 		case wantsTurn(t) && worker && t.Worktree == "":
@@ -205,7 +202,9 @@ func Plan(o Observation) []Action {
 			add(Action{Do: DoSetReason, Task: t.ID, Arg: starts[t.ID].Reason}, starts[t.ID].Reason)
 		}
 	}
-	if due, next := Unsent(o); o.Notify && (len(due) > 0 || next > 0) {
+	// Base is green again: the notice that it was red is forgotten, so the next time is told too.
+	forget := o.Notified["base_red"] && o.Forge.At != 0 && !o.Forge.BaseRed
+	if due, next := Unsent(o); o.Notify && (len(due) > 0 || next > 0 || forget) {
 		add(Action{Do: DoNotifyOwner}, due)
 		if len(due) == 0 { // nothing yet: it is planned so that the engine wakes when something is
 			out[len(out)-1].After = next

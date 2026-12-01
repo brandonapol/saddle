@@ -81,9 +81,9 @@ type Engine struct {
 
 	mu        sync.Mutex      // also guards o.Config and o.Repo, which reload replaces
 	busy      map[string]bool // lanes with an action in flight: one per task
-	prs       []core.ObservedPR
-	forgeAt   int64 // when the forge was last read, Unix milliseconds
-	rulesRead bool  // this engine has read the repo's rules from the forge
+	read      core.ForgeRead  // the last read of the forge; At is 0 when it must be read again
+	changes   int             // how many times saddle changed what the forge would say
+	rulesRead bool            // this engine has read the repo's rules from the forge
 }
 
 // Run is the engine: it takes the repo's lock, then observes, plans and
@@ -316,8 +316,9 @@ func (e *Engine) observe(snap store.Snapshot, now int64) core.Observation {
 	for _, r := range snap.Retries {
 		o.Retries = append(o.Retries, core.ObservedRetry{Key: r.Key, Hash: r.InputsHash, NextAt: r.NextAt})
 	}
+	o.Automerge = snap.Settings["automerge"].Value != "off"
 	e.mu.Lock()
-	o.PRs = e.prs
+	o.Forge = e.read
 	e.mu.Unlock()
 	e.observeInbox(&o, snap)
 	return o

@@ -106,6 +106,10 @@ One meaning per word. This is the v2 vocabulary ([ARCHITECTURE.md](ARCHITECTURE.
 - **route**: choose a provider and model for a task from its difficulty.
 - **check**: the repo's own gate command (`make check`), run before a
   branch is pushed. CI's results are **checks** on the PR.
+- **checks that count**: the checks on a PR, or on base's head, that saddle
+  goes by: the names in `[ci] required`, else the ones the forge requires,
+  else, where it requires none, all of them. A red one sends the PR back
+  to its task.
 - **check slot**: room for one running check on the machine, across every
   repo: `[limits] checks` of them. Not a **slot**, which is a worker's.
 - **publish**: check, rebase onto base, validate against the repo's rules,
@@ -116,7 +120,11 @@ One meaning per word. This is the v2 vocabulary ([ARCHITECTURE.md](ARCHITECTURE.
 - **fix in place**: red CI or a conflict goes back to the same task, on the
   same branch and PR.
 - **merged**: the PR is in base. Only this counts as done. The forge does
-  it; saddle asks.
+  it; saddle asks: for auto-merge, or, where base requires no checks, for a
+  plain merge once the checks that count have passed.
+- **update**: have the forge bring a PR that is behind base up to date.
+  Saddle asks for one PR at a time, and never rebases a branch itself to
+  do it.
 - **held**: the owner or orchestrator said not to start a task, or not to
   merge its PR, until **released**.
 - **retry**: a failed action waiting to run again with backoff. Also the

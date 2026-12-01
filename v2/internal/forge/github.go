@@ -56,6 +56,7 @@ type GitHub struct {
 	run         Runner
 	mu          sync.Mutex
 	rate        Rate
+	ruled       []string // the checks base's rulesets require, as RepoSettings last read them
 }
 
 // NewGitHub returns the forge for the repo checked out at dir. OpenPRs lists
@@ -186,7 +187,9 @@ type prNode struct {
 	StatusCheckRollup                    *rollup
 }
 
-func (n prNode) pr() PR {
+// pr turns a node into a PR. ruled is the checks base's rulesets require,
+// which a PR's node does not say.
+func (n prNode) pr(ruled []string) PR {
 	p := PR{Number: n.Number, Title: n.Title, Body: n.Body, URL: n.URL, State: PRState(strings.ToLower(n.State)),
 		Draft: n.IsDraft, Head: n.HeadRefName, HeadSHA: n.HeadRefOid, Base: n.BaseRefName, Labels: n.Labels.list(),
 		Mergeable: MergeUnknown, Behind: n.MergeStateStatus == "BEHIND", AutoMerge: n.AutoMergeRequest != nil, InQueue: n.IsInMergeQueue}
@@ -204,11 +207,10 @@ func (n prNode) pr() PR {
 	case "REVIEW_REQUIRED":
 		p.Review = ReviewRequired
 	}
-	var required []string
 	if rule := n.BaseRef.BranchProtectionRule; rule != nil {
-		required = rule.RequiredStatusCheckContexts
+		ruled = append(ruled, rule.RequiredStatusCheckContexts...)
 	}
-	p.Checks = n.StatusCheckRollup.checks(required)
+	p.Checks = n.StatusCheckRollup.checks(ruled)
 	return p
 }
 
@@ -222,7 +224,7 @@ func (g *GitHub) OpenPRs(ctx context.Context) ([]PR, error) {
 	for _, page := range pages {
 		for _, n := range page.PullRequests.Nodes {
 			if strings.HasPrefix(n.HeadRefName, g.prefix) {
-				out = append(out, n.pr())
+				out = append(out, n.pr(g.ruleChecks()))
 			}
 		}
 	}
@@ -234,7 +236,7 @@ func (g *GitHub) PR(ctx context.Context, n int64) (PR, error) {
 	if err != nil {
 		return PR{}, err
 	}
-	return pages[0].PullRequest.pr(), nil
+	return pages[0].PullRequest.pr(g.ruleChecks()), nil
 }
 
 func (g *GitHub) CreatePR(ctx context.Context, pr NewPR) (int64, error) {
@@ -278,6 +280,10 @@ func (g *GitHub) EditPR(ctx context.Context, n int64, title, body string) error 
 
 func (g *GitHub) EnableAutoMerge(ctx context.Context, n int64, headSHA string, method Method) error {
 	return g.do(ctx, "pr", "merge", num(n), "--auto", "--"+string(method), "--match-head-commit", headSHA)
+}
+
+func (g *GitHub) Merge(ctx context.Context, n int64, headSHA string, method Method) error {
+	return g.do(ctx, "pr", "merge", num(n), "--"+string(method), "--match-head-commit", headSHA)
 }
 
 func (g *GitHub) DisableAutoMerge(ctx context.Context, n int64) error {
@@ -438,8 +444,26 @@ func (g *GitHub) repo(ctx context.Context) (repoNode, protection, error) {
 	return pages[0], protection{}, nil
 }
 
-// RepoSettings reads classic branch protection. A repo that sets the same
-// rules with rulesets reports none here; the forge still enforces them.
+func (g *GitHub) ruleChecks() []string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return slices.Clone(g.ruled)
+}
+
+// branchRule is one rule that a ruleset applies to a branch.
+type branchRule struct {
+	Type       string
+	Parameters struct {
+		Strict     bool                       `json:"strict_required_status_checks_policy"`
+		Checks     []struct{ Context string } `json:"required_status_checks"`
+		Reviews    int                        `json:"required_approving_review_count"`
+		CodeOwners bool                       `json:"require_code_owner_review"`
+	}
+}
+
+// RepoSettings reads classic branch protection and, in one more request,
+// the rules that rulesets apply to base. The checks those require are kept
+// for the PR reads, whose query cannot ask for them.
 func (g *GitHub) RepoSettings(ctx context.Context) (Settings, error) {
 	r, rule, err := g.repo(ctx)
 	s := Settings{Base: r.DefaultBranchRef.Name, AutoMerge: r.AutoMergeAllowed, MergeQueue: r.MergeQueue != nil,
@@ -454,10 +478,37 @@ func (g *GitHub) RepoSettings(ctx context.Context) (Settings, error) {
 			s.Methods = append(s.Methods, m.m)
 		}
 	}
-	return s, err
+	if err != nil {
+		return s, err
+	}
+	var rs []branchRule
+	out, err := g.run(ctx, g.dir, "api", "repos/{owner}/{repo}/rules/branches/"+url.PathEscape(s.Base)+"?per_page=100")
+	if err != nil && (strings.Contains(err.Error(), "HTTP 403") || strings.Contains(err.Error(), "HTTP 404")) {
+		return s, nil // rulesets are not on the repo's plan: classic protection is all there is
+	} else if err != nil {
+		return s, err
+	} else if err := json.Unmarshal(out, &rs); err != nil {
+		return s, fmt.Errorf("reading the rules of %s: %w", s.Base, err)
+	}
+	var ruled []string
+	for _, br := range rs {
+		p := br.Parameters
+		for _, c := range p.Checks {
+			ruled = append(ruled, c.Context)
+			if !slices.Contains(s.RequiredChecks, c.Context) {
+				s.RequiredChecks = append(s.RequiredChecks, c.Context)
+			}
+		}
+		s.UpToDate, s.CodeOwners = s.UpToDate || p.Strict, s.CodeOwners || p.CodeOwners
+		s.Reviews, s.MergeQueue = max(s.Reviews, p.Reviews), s.MergeQueue || br.Type == "merge_queue"
+	}
+	g.mu.Lock()
+	g.ruled = ruled
+	g.mu.Unlock()
+	return s, nil
 }
 
 func (g *GitHub) BaseChecks(ctx context.Context) ([]Check, error) {
 	r, rule, err := g.repo(ctx)
-	return r.DefaultBranchRef.Target.StatusCheckRollup.checks(rule.RequiredStatusCheckContexts), err
+	return r.DefaultBranchRef.Target.StatusCheckRollup.checks(append(g.ruleChecks(), rule.RequiredStatusCheckContexts...)), err
 }

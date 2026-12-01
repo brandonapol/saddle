@@ -8,6 +8,8 @@ gh ["pr" "create" "--head" "saddle/t14" "--base" "main" "--title" "v2: example" 
 gh ["pr" "edit" "1001" "--title" "new title" "--body" "new body"]
 # EnableAutoMerge
 gh ["pr" "merge" "1001" "--auto" "--squash" "--match-head-commit" "c6b7259f"]
+# Merge
+gh ["pr" "merge" "1001" "--squash" "--match-head-commit" "c6b7259f"]
 # DisableAutoMerge
 gh ["pr" "merge" "1001" "--disable-auto"]
 # UpdateBranch rebase
@@ -38,5 +40,6 @@ gh ["api" "graphql" "-F" "owner={owner}" "-F" "name={repo}" "-f" "query=query($o
 gh ["api" "repos/{owner}/{repo}/collaborators/brandonapol/permission" "--jq" ".permission"]
 # RepoSettings
 gh ["api" "graphql" "-F" "owner={owner}" "-F" "name={repo}" "-f" "query=query($owner:String!,$name:String!){rateLimit{limit remaining resetAt} repository(owner:$owner,name:$name){mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed autoMergeAllowed squashMergeCommitTitle squashMergeCommitMessage mergeQueue{id} defaultBranchRef{name branchProtectionRule{requiredStatusCheckContexts requiresStrictStatusChecks requiredApprovingReviewCount requiresCodeOwnerReviews requiresCommitSignatures} target{... on Commit{statusCheckRollup{contexts(first:100){nodes{__typename ... on CheckRun{name status conclusion detailsUrl} ... on StatusContext{context state targetUrl}}}}}}}}}"]
+gh ["api" "repos/{owner}/{repo}/rules/branches/main?per_page=100"]
 # BaseChecks
 gh ["api" "graphql" "-F" "owner={owner}" "-F" "name={repo}" "-f" "query=query($owner:String!,$name:String!){rateLimit{limit remaining resetAt} repository(owner:$owner,name:$name){mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed autoMergeAllowed squashMergeCommitTitle squashMergeCommitMessage mergeQueue{id} defaultBranchRef{name branchProtectionRule{requiredStatusCheckContexts requiresStrictStatusChecks requiredApprovingReviewCount requiresCodeOwnerReviews requiresCommitSignatures} target{... on Commit{statusCheckRollup{contexts(first:100){nodes{__typename ... on CheckRun{name status conclusion detailsUrl} ... on StatusContext{context state targetUrl}}}}}}}}}"]

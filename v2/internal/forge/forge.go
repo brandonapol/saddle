@@ -3,6 +3,7 @@ package forge
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 )
 
@@ -11,8 +12,9 @@ import (
 var ErrUnsupported = errors.New("the forge does not support this")
 
 // Forge is everything saddle asks of the git host. Numbers are PR or issue
-// numbers. Nothing here merges a PR: saddle asks with EnableAutoMerge and the
-// forge merges when the repo's rules are met.
+// numbers. Saddle never merges by itself: it asks with EnableAutoMerge and the
+// forge merges when the repo's rules are met, or, where base requires no
+// checks for the forge to wait on, it asks with Merge once it saw them pass.
 type Forge interface {
 	// OpenPRs reads every open PR on saddle's branches in one request.
 	OpenPRs(ctx context.Context) ([]PR, error)
@@ -27,6 +29,9 @@ type Forge interface {
 	// the PR's head is no longer headSHA.
 	EnableAutoMerge(ctx context.Context, n int64, headSHA string, method Method) error
 	DisableAutoMerge(ctx context.Context, n int64) error
+	// Merge asks the forge to merge the PR now, under the repo's rules and
+	// never past them. It fails if the PR's head is no longer headSHA.
+	Merge(ctx context.Context, n int64, headSHA string, method Method) error
 	// UpdateBranch brings a PR that is behind base up to date on the forge,
 	// by rebase or by a merge commit.
 	UpdateBranch(ctx context.Context, n int64, rebase bool) error
@@ -103,7 +108,7 @@ const (
 type Check struct {
 	Name     string
 	State    CheckState
-	Required bool   // base's branch protection names it
+	Required bool   // base's branch protection or a ruleset names it
 	URL      string // where a person reads the run
 }
 
@@ -124,6 +129,28 @@ func Rollup(checks []Check, requiredOnly bool) CheckState {
 		}
 	}
 	return state
+}
+
+// Counted rolls up the checks that count on a commit ([ci] required) and
+// names the ones that failed. With names it is those checks, and one that
+// has not reported yet is pending. Without names it is the checks the forge
+// requires, or with all, where the forge requires none, every check: then a
+// commit with no check yet is pending, because nothing would wait for one.
+func Counted(checks []Check, names []string, all bool) (state CheckState, failed []string) {
+	var counted []Check
+	for _, c := range checks {
+		if (len(names) == 0 && (all || c.Required)) || slices.Contains(names, c.Name) {
+			counted = append(counted, c)
+			if c.State == Failed {
+				failed = append(failed, c.Name)
+			}
+		}
+	}
+	state = Rollup(counted, false)
+	if state == Passed && (len(counted) < len(names) || (all && len(counted) == 0)) {
+		state = Pending
+	}
+	return state, failed
 }
 
 // PR is a pull request as the forge reports it now.
