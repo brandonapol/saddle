@@ -1,0 +1,9 @@
+{"type":"thread.started","thread_id":"01a2319d-50c0-7692-9c9d-b9e8f2bd9e09"}
+{"type":"turn.started"}
+{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"I’ll read the README, then finish the task with the requested status and summary."}}
+{"type":"item.started","item":{"id":"item_1","type":"command_execution","command":"/usr/bin/bash -lc 'cat README.md'","aggregated_output":"","exit_code":null,"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_1","type":"command_execution","command":"/usr/bin/bash -lc 'cat README.md'","aggregated_output":"hello\n","exit_code":0,"status":"completed"}}
+{"type":"item.started","item":{"id":"item_2","type":"mcp_tool_call","server":"saddle","tool":"finish","arguments":{"status":"done","summary":"complete"},"result":null,"error":null,"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_2","type":"mcp_tool_call","server":"saddle","tool":"finish","arguments":{"status":"done","summary":"complete"},"result":{"content":[{"type":"text","text":"recorded for task 7"}],"structured_content":null},"error":null,"status":"completed"}}
+{"type":"item.completed","item":{"id":"item_3","type":"agent_message","text":"ok"}}
+{"type":"turn.completed","usage":{"input_tokens":69525,"cached_input_tokens":63104,"cache_write_input_tokens":0,"output_tokens":249,"reasoning_output_tokens":17}}
