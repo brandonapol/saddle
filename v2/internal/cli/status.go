@@ -10,6 +10,7 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"github.com/brandonapol/saddle/v2/internal/core"
 	"github.com/brandonapol/saddle/v2/internal/mcp"
 	"github.com/brandonapol/saddle/v2/internal/store"
 )
@@ -55,6 +56,7 @@ func statusJSON(snap store.Snapshot) map[string]any {
 		modes[m] = cmp.Or(snap.Settings[m].Value, "off")
 	}
 	out := map[string]any{"at": snap.At, "modes": modes, "engine": nil, "tasks": tasks, "questions": questions, "retries": retries}
+	out["doctor"] = core.FailingChecks(snap.Settings[core.DoctorKey].Value)
 	if hb, ok := snap.Heartbeat(); ok {
 		out["engine"] = hb
 	}
@@ -106,6 +108,9 @@ func printStatus(out io.Writer, snap store.Snapshot) error {
 	}
 	for _, r := range snap.Retries {
 		fmt.Fprintf(w, "\n%s\t%d\t%s\t%s", r.Key, r.Attempts, span(r.NextAt-snap.At), r.LastError)
+	}
+	for _, c := range core.FailingChecks(snap.Settings[core.DoctorKey].Value) {
+		fmt.Fprintf(w, "\ndoctor: %s: %s: %s Fix: %s", c.Status, c.Name, c.Detail, c.Fix)
 	}
 	fmt.Fprintln(w)
 	return w.Flush()

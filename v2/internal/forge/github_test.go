@@ -158,6 +158,33 @@ func TestPRReadsAMergedPR(t *testing.T) {
 	}
 }
 
+// Auth reads the token's scopes from the headers of one request.
+func TestAuthReadsTheTokensScopes(t *testing.T) {
+	answer := func(out string, err error) Runner {
+		return func(_ context.Context, _ string, args ...string) ([]byte, error) {
+			if strings.Join(args, " ") != "api -i user" {
+				t.Errorf("gh ran with %q", args)
+			}
+			return []byte(out), err
+		}
+	}
+	scopes, known, err := Auth(ctx, answer("HTTP/2.0 200 OK\r\nX-Oauth-Scopes: gist, read:org, repo, workflow\r\nX-Github-Request-Id: 1\r\n\r\n{\"login\":\"octocat\"}\n", nil), "/repo")
+	if err != nil || !known || !reflect.DeepEqual(scopes, []string{"gist", "read:org", "repo", "workflow"}) {
+		t.Errorf("scopes = %q, known %v, err %v", scopes, known, err)
+	}
+	// A fine-grained token sends no such header; a classic one with no scopes sends an empty one.
+	if scopes, known, err = Auth(ctx, answer("HTTP/2.0 200 OK\r\n\r\n{}\n", nil), "/repo"); err != nil || known || scopes != nil {
+		t.Errorf("no header: scopes = %q, known %v, err %v", scopes, known, err)
+	}
+	if scopes, known, err = Auth(ctx, answer("HTTP/2.0 200 OK\r\nx-oauth-scopes: \r\n\r\n{}\n", nil), "/repo"); err != nil || !known || len(scopes) != 0 {
+		t.Errorf("an empty header: scopes = %q, known %v, err %v", scopes, known, err)
+	}
+	signedOut := errors.New("gh api -i: exit status 4: To get started with GitHub CLI, please run: gh auth login")
+	if _, known, err = Auth(ctx, answer("", signedOut), "/repo"); !errors.Is(err, signedOut) || known {
+		t.Errorf("signed out: known %v, err %v", known, err)
+	}
+}
+
 func TestRepoSettingsAndBaseChecks(t *testing.T) {
 	g, fake := newGH(t)
 	s, err := g.RepoSettings(ctx)
@@ -165,7 +192,7 @@ func TestRepoSettingsAndBaseChecks(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := Settings{Base: "main", Methods: []Method{Squash, Rebase}, AutoMerge: true, SquashTitle: "commit_or_pr_title",
-		SquashMessage: "commit_messages", Protected: true, RequiredChecks: []string{"lint", "v2"}, UpToDate: true, Reviews: 1}
+		SquashMessage: "commit_messages", Protected: true, RequiredChecks: []string{"lint", "v2"}, UpToDate: true, Reviews: 1, SignedCommits: true}
 	if !reflect.DeepEqual(s, want) {
 		t.Errorf("settings:\n got %+v\nwant %+v", s, want)
 	}

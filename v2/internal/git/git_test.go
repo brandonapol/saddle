@@ -370,6 +370,40 @@ func TestNetworkCallsStopAtTheDeadline(t *testing.T) {
 	}
 }
 
+// Preflight reads what doctor asks of git, and changes nothing: the push is
+// a dry run.
+func TestPreflightReadsAndChangesNothing(t *testing.T) {
+	r, origin := newRepo(t)
+	state := func() string {
+		return sh(t, origin, "git for-each-ref") + sh(t, r.Dir, "git for-each-ref && git status --porcelain")
+	}
+	before := state()
+	p := r.Preflight(bg, true)
+	if !strings.HasPrefix(p.Version, "git version 2.") || p.Err != nil || p.Dirty != 0 || p.Signing || p.Base != nil || p.Push != nil {
+		t.Errorf("a clean checkout of a repo with its base: %+v", p)
+	}
+	if after := state(); after != before {
+		t.Errorf("Preflight changed the repo or its origin:\n%s\nwas\n%s", after, before)
+	}
+
+	sh(t, r.Dir, "echo two > a.txt && echo new > untracked.txt && git config commit.gpgsign true")
+	r.Base = "trunk"
+	if p = r.Preflight(bg, true); p.Dirty != 1 || !p.Signing || p.Base == nil || p.Push != nil {
+		t.Errorf("one changed file, signing on, no trunk on origin: %+v", p)
+	}
+	// Without network origin is not asked: one that is gone is not noticed.
+	sh(t, r.Dir, "git remote set-url origin "+filepath.Join(t.TempDir(), "gone.git"))
+	if p = r.Preflight(bg, false); p.Base != nil || p.Push != nil || p.Dirty != 1 {
+		t.Errorf("local only: %+v", p)
+	}
+	if p = r.Preflight(bg, true); p.Base == nil || p.Push == nil {
+		t.Errorf("origin is gone, and Preflight says %+v", p)
+	}
+	if p = (Repo{Dir: filepath.Join(r.Dir, "nowhere")}).Preflight(bg, true); p.Err == nil {
+		t.Errorf("git cannot run in a directory that is not there, and Preflight says %+v", p)
+	}
+}
+
 func TestSlug(t *testing.T) {
 	for title, want := range map[string]string{
 		"":                            "",

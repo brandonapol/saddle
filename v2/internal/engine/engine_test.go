@@ -438,6 +438,38 @@ func TestEngineTakesATaskFromReadyToFinish(t *testing.T) {
 	}
 }
 
+// Doctor runs once when the engine starts, in the background: a preflight
+// that never returns holds up neither the first tick nor a task, and it is
+// told to stop when the engine is.
+func TestThePreflightRunsOnceAndBlocksNothing(t *testing.T) {
+	w := newWorld(t)
+	id := w.spawn("Add a thing", fake.Finishes())
+	started, stopped := make(chan struct{}, 2), make(chan struct{})
+	w.o.Preflight = func(ctx context.Context) {
+		started <- struct{}{}
+		<-ctx.Done()
+		close(stopped)
+	}
+	stop := w.start(w.o)
+	w.until("the task has finished while the preflight is still running", finished(id))
+	select {
+	case <-started:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the engine never ran the preflight")
+	}
+	if err := stop(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-stopped:
+	default:
+		t.Error("the engine returned before its preflight had")
+	}
+	if len(started) != 0 {
+		t.Error("the preflight ran more than once")
+	}
+}
+
 // A turn's prompt is the task's undelivered messages: they are marked as
 // delivered by the attempt in the transaction that records it.
 func TestATurnIsStartedWithTheTasksPendingMessages(t *testing.T) {

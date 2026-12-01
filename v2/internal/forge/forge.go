@@ -200,6 +200,7 @@ type Settings struct {
 	UpToDate       bool // a PR must contain base's head to merge
 	Reviews        int  // approving reviews required
 	CodeOwners     bool // a code owner's review is required
+	SignedCommits  bool // commits on base must be signed
 }
 
 // Rate is a reading of the forge's request allowance.

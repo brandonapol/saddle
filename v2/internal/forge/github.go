@@ -36,6 +36,20 @@ func ExecGH(ctx context.Context, dir string, args ...string) ([]byte, error) {
 	return out, nil
 }
 
+// Auth asks the forge who gh is signed in as and returns the token's scopes.
+// An error means gh is missing or signed out. A fine-grained token reports
+// no scopes: known is false. It only reads.
+func Auth(ctx context.Context, run Runner, dir string) (scopes []string, known bool, err error) {
+	out, err := run(ctx, dir, "api", "-i", "user")
+	for line := range strings.Lines(string(out)) {
+		if k, v, ok := strings.Cut(line, ":"); ok && strings.EqualFold(k, "X-Oauth-Scopes") {
+			known = err == nil
+			scopes = strings.FieldsFunc(v, func(r rune) bool { return r == ',' || r == ' ' || r == '\r' || r == '\n' })
+		}
+	}
+	return scopes, known, err
+}
+
 // GitHub is the Forge for a GitHub repo, over the gh CLI.
 type GitHub struct {
 	dir, prefix string
@@ -63,7 +77,7 @@ const (
 	timelineQ = `timelineItems(itemTypes:[LABELED_EVENT,UNLABELED_EVENT],last:100){nodes{__typename ` +
 		`... on LabeledEvent{createdAt actor{login} label{name}} ... on UnlabeledEvent{createdAt actor{login} label{name}}}}`
 	repoQ = `mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed autoMergeAllowed squashMergeCommitTitle squashMergeCommitMessage mergeQueue{id} ` +
-		`defaultBranchRef{name branchProtectionRule{requiredStatusCheckContexts requiresStrictStatusChecks requiredApprovingReviewCount requiresCodeOwnerReviews} ` +
+		`defaultBranchRef{name branchProtectionRule{requiredStatusCheckContexts requiresStrictStatusChecks requiredApprovingReviewCount requiresCodeOwnerReviews requiresCommitSignatures} ` +
 		`target{... on Commit{` + checksQ + `}}}`
 )
 
@@ -156,6 +170,7 @@ type protection struct {
 	RequiresStrictStatusChecks   bool
 	RequiredApprovingReviewCount int
 	RequiresCodeOwnerReviews     bool
+	RequiresCommitSignatures     bool
 }
 
 type prNode struct {
@@ -430,7 +445,7 @@ func (g *GitHub) RepoSettings(ctx context.Context) (Settings, error) {
 	s := Settings{Base: r.DefaultBranchRef.Name, AutoMerge: r.AutoMergeAllowed, MergeQueue: r.MergeQueue != nil,
 		SquashTitle: strings.ToLower(r.SquashMergeCommitTitle), SquashMessage: strings.ToLower(r.SquashMergeCommitMessage),
 		Protected: r.DefaultBranchRef.BranchProtectionRule != nil, RequiredChecks: rule.RequiredStatusCheckContexts,
-		UpToDate: rule.RequiresStrictStatusChecks, Reviews: rule.RequiredApprovingReviewCount, CodeOwners: rule.RequiresCodeOwnerReviews}
+		UpToDate: rule.RequiresStrictStatusChecks, Reviews: rule.RequiredApprovingReviewCount, CodeOwners: rule.RequiresCodeOwnerReviews, SignedCommits: rule.RequiresCommitSignatures}
 	for _, m := range []struct {
 		ok bool
 		m  Method

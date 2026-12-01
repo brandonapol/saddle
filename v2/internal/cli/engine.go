@@ -69,6 +69,7 @@ func runEngine(e *Env) error {
 		if cfg.Forge.CLI != "none" {
 			o.Forge = forge.NewGitHub(repo, "saddle/", forge.ExecGH)
 		}
+		o.Preflight = func(ctx context.Context) { _, _ = preflight(ctx, s, dir, cfg) }
 		err = engine.Run(ctx, s, o)
 	}
 	if errors.Is(err, engine.ErrRunning) {

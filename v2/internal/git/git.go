@@ -382,3 +382,29 @@ func (r Repo) Remove(ctx context.Context, w Worktree) error {
 	_, err := git(ctx, r.Dir, "branch", "-D", w.Branch)
 	return err
 }
+
+// Preflight is what doctor reads from git. Reading it changes neither the
+// repo nor the remote: the push is a dry run that runs no hook.
+type Preflight struct {
+	Version         string // what `git version` printed
+	Dirty           int    // tracked files with uncommitted changes in the main checkout
+	Signing         bool   // commit.gpgsign is on
+	Err, Base, Push error  // git cannot be run; origin lacks the base branch; origin would refuse a push
+}
+
+// Preflight reads it. Without network it asks origin nothing.
+func (r Repo) Preflight(ctx context.Context, network bool) (p Preflight) {
+	if p.Version, p.Err = git(ctx, r.Dir, "version"); p.Err != nil {
+		return p
+	}
+	changed, _ := lines(git(ctx, r.Dir, "status", "--porcelain", "--untracked-files=no"))
+	sign, _ := git(ctx, r.Dir, "config", "--type=bool", "--get", "commit.gpgsign")
+	if p.Dirty, p.Signing = len(changed), sign == "true"; !network {
+		return p
+	}
+	ctx, cancel := r.deadline(ctx)
+	defer cancel()
+	_, p.Base = git(ctx, r.Dir, "ls-remote", "--exit-code", "origin", "refs/heads/"+r.base())
+	_, p.Push = git(ctx, r.Dir, "push", "--dry-run", "--no-verify", "origin", "HEAD:refs/heads/saddle/doctor")
+	return p
+}
