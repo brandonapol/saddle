@@ -23,6 +23,12 @@ func Main(args []string, stdout io.Writer) int {
 		fmt.Fprintln(os.Stderr, "usage: saddle-fake <script file> [--resume <session>]")
 		return 64
 	}
+	if args[0] == "--attach" { // interactive: see Driver.Attach
+		cwd, _ := os.Getwd()
+		fmt.Fprintln(stdout, "attached to", args[1:], "in", cwd)
+		_, _ = io.Copy(io.Discard, os.Stdin)
+		return 0
+	}
 	data, err := os.ReadFile(args[0])
 	var p plan
 	if err == nil {

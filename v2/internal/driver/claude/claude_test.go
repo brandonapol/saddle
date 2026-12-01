@@ -323,3 +323,12 @@ func TestALimitCoveredByExtraUsageIsNotAQuotaError(t *testing.T) {
 		t.Errorf("a limit with no extra usage gave %+v, want a quota error", got)
 	}
 }
+
+// Attach is the interactive CLI on the session: no print mode, no prompt on
+// stdin, nothing to write first.
+func TestAttachIsTheInteractiveCLIOnTheSession(t *testing.T) {
+	got := Driver{}.Attach("abc")
+	if want := []string{"claude", "--resume", "abc"}; !slices.Equal(got.Argv, want) || got.Stdin != "" || len(got.Files) != 0 {
+		t.Errorf("Attach = %+v, want only the argv %q", got, want)
+	}
+}

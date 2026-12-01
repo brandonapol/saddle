@@ -248,3 +248,12 @@ func TestPermit(t *testing.T) {
 		}
 	}
 }
+
+// Attach is the interactive CLI on the session: no print mode, no prompt on
+// stdin, nothing to write first.
+func TestAttachIsTheInteractiveCLIOnTheSession(t *testing.T) {
+	got := Driver{}.Attach("abc")
+	if want := []string{"codex", "resume", "abc"}; !reflect.DeepEqual(got.Argv, want) || got.Stdin != "" || len(got.Files) != 0 {
+		t.Errorf("Attach = %+v, want only the argv %q", got, want)
+	}
+}

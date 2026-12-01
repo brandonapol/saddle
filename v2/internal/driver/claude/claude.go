@@ -81,6 +81,11 @@ func (d Driver) Start(t driver.Turn) driver.Cmd { return d.cmd(t, "") }
 // Resume is the command for a later turn of the session.
 func (d Driver) Resume(t driver.Turn, session string) driver.Cmd { return d.cmd(t, session) }
 
+// Attach is `claude --resume <id>`, which carries on under the same id.
+func (d Driver) Attach(session string) driver.Cmd {
+	return driver.Cmd{Argv: []string{d.bin(), "--resume", session}}
+}
+
 // cmd builds a turn. The prompt goes on stdin, so no flag that takes a list
 // can swallow it. The allow and deny lists come last for the same reason:
 // each takes every argument up to the next flag.

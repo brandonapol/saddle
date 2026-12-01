@@ -29,6 +29,9 @@ type Driver interface {
 	// gitDir is the repo's git common directory, where a worktree's commits
 	// are written.
 	Permit(role, gitDir string) (allow, deny, args []string)
+	// Attach is the command a human runs, in a terminal, to carry on the
+	// session with this id in the CLI's own interface. It is pure too.
+	Attach(session string) Cmd
 	// Parse reads one line of the CLI's output. A line it does not know gives
 	// no events. It never fails and never panics.
 	Parse(line []byte) []Event

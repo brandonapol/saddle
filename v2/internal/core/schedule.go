@@ -38,7 +38,7 @@ func Schedule(tasks []ObservedTask, slots int, providers []Provider, routes Rout
 	}
 	var out []Start
 	for _, t := range tasks {
-		if t.State != Ready || (t.Role == Orchestrator && (t.Reason != "no_provider" || t.Held)) {
+		if t.State != Ready || t.Attached || (t.Role == Orchestrator && (t.Reason != "no_provider" || t.Held)) {
 			continue
 		}
 		reason := ""
