@@ -1,0 +1,91 @@
+package core
+
+import "fmt"
+
+// The inbox's actions (#970). Waking the orchestrator is not one of them: a
+// row in its inbox is the wake, and DoStartTurn starts its turn.
+const (
+	DoDeliver     Do = "deliver"      // send a blocked or published task back to work on its undelivered messages
+	DoInterrupt   Do = "interrupt"    // stop the running turn of a task that was sent an interrupt
+	DoNotifyOwner Do = "notify_owner" // tell the owner, once, of each question that is theirs and each blocked task
+)
+
+// Unfinished is the engine's message to an agent whose last turn ended
+// without the tool call that ends its work.
+const Unfinished = "Your last turn ended without a call to finish or ask, so saddle does not know where the work stands. " +
+	"Carry on from where it stopped, then call finish (or ask, if you cannot go on). " +
+	"If this turn ends the same way, the task is blocked until someone looks at it."
+
+// ObservedQuestion is a question nobody has answered yet.
+type ObservedQuestion struct {
+	ID, Task int64
+	Asked    int64
+	Body     string
+}
+
+// OwnersAt is when a question becomes the owner's to answer: at once when
+// the orchestrator asked it (ask_owner), and escalateAfter milliseconds
+// after it was asked when a worker did, the orchestrator not having
+// answered. It is a time on the question's row: nothing is set when it
+// passes, and an answer at any time ends it.
+func OwnersAt(asked int64, askerRole string, escalateAfter int64) int64 {
+	if askerRole == Orchestrator {
+		return asked
+	}
+	return asked + escalateAfter
+}
+
+// Notice is one thing the owner is told once, at At or after.
+type Notice struct {
+	Key  string // names it in settings.notified
+	Text string
+	At   int64
+}
+
+// Notices is what the owner is to be told of, as stored state has it now:
+// the open questions, each from when it is theirs, and the tasks that are
+// blocked on something other than a question.
+func Notices(o Observation) (out []Notice) {
+	tasks := map[int64]ObservedTask{}
+	for _, t := range o.Tasks {
+		tasks[t.ID] = t
+		if t.State == Blocked && t.Reason != "question" {
+			out = append(out, Notice{Key: fmt.Sprintf("blocked:t%d:%d", t.ID, t.Since), At: t.Since,
+				Text: fmt.Sprintf("t%d %q is blocked: %s", t.ID, t.Title, t.Reason)})
+		}
+	}
+	for _, q := range o.Questions {
+		out = append(out, Notice{Key: fmt.Sprintf("question:%d", q.ID), At: OwnersAt(q.Asked, tasks[q.Task].Role, o.EscalateAfter),
+			Text: fmt.Sprintf("Question %d from t%d: %s", q.ID, q.Task, q.Body)})
+	}
+	return out
+}
+
+// Unsent is the notices that are due and not in o.Notified, and when the
+// next one that is not yet due will be: 0 if there is none.
+func Unsent(o Observation) (due []Notice, next int64) {
+	for _, n := range Notices(o) {
+		switch {
+		case o.Notified[n.Key]:
+		case n.At <= o.Now:
+			due = append(due, n)
+		case next == 0 || n.At < next:
+			next = n.At
+		}
+	}
+	return due, next
+}
+
+// inbox is the action a task's undelivered messages call for, when its
+// state calls for none: a blocked or published task goes back to work, and
+// the orchestrator is woken.
+func inbox(t ObservedTask) (Do, bool) {
+	switch {
+	case t.Pending == 0:
+	case t.State == Blocked || t.State == PROpen:
+		return DoDeliver, true
+	case t.State == Ready && t.Role == Orchestrator && !t.Held:
+		return DoStartTurn, true
+	}
+	return "", false
+}

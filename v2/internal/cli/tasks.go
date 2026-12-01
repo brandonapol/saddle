@@ -23,22 +23,6 @@ func init() {
 			return e.do(name, mcp.Args{"task": args[0]})
 		}})
 	}
-	// #970 owns message and answer: its message*.go registers over these.
-	placeholder(Command{Name: "message", Args: "[--interrupt] <task> <body...>", Help: "send a task's worker a message, delivered when its turn ends", Example: "saddle2 message t14 use the v2 store, not the v1 one", Run: func(e *Env) error {
-		interrupt := e.Flags.Bool("interrupt", false, "stop the running turn to deliver it now")
-		args, err := e.Parse(2, -1)
-		if err != nil {
-			return err
-		}
-		return e.do("message", mcp.Args{"task": args[0], "body": strings.Join(args[1:], " "), "interrupt": *interrupt})
-	}})
-	placeholder(Command{Name: "answer", Args: "<question> <answer...>", Help: "answer an open question by its id, from status", Example: "saddle2 answer 3 keep the old flag as an alias", Run: func(e *Env) error {
-		args, err := e.Parse(2, -1)
-		if err != nil {
-			return err
-		}
-		return e.do("answer", mcp.Args{"question": args[0], "answer": strings.Join(args[1:], " ")})
-	}})
 }
 
 // spawn's flags are the spawn tool's arguments; the lists are comma-separated.

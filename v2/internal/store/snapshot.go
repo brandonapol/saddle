@@ -32,6 +32,7 @@ type Snapshot struct {
 	Needs     map[string][]string // a ticket's Needs, for each ticket that has any
 	Retries   []Retry
 	Running   []Attempt // attempts with no outcome yet, oldest first
+	Pending   []Pending // the live tasks with undelivered messages
 	Events    []Event   // after the cursor, oldest first
 	// Cursor is the id to pass as since next time.
 	Cursor int64
@@ -50,6 +51,7 @@ var snapshotQueries = map[string]string{
 	"events":    "SELECT id, ts, task, kind, data FROM events WHERE id > ? ORDER BY id LIMIT ?",
 	"oldest":    "SELECT COALESCE(MIN(id), 0), COALESCE(MAX(id), 0) FROM events",
 	"pending":   pendingQuery,
+	"inbox":     undeliveredQuery,
 	"running":   runningQuery,
 	"prs":       prsQuery,
 	"turns":     turnsQuery,
@@ -168,6 +170,10 @@ func (s *Store) Snapshot(ctx context.Context, since int64) (Snapshot, error) {
 	}
 
 	if snap.Running, err = scanAttempts(tx.QueryContext(ctx, snapshotQueries["running"])); err != nil {
+		return snap, err
+	}
+
+	if snap.Pending, err = scanPending(tx.QueryContext(ctx, snapshotQueries["inbox"], MaxLive)); err != nil {
 		return snap, err
 	}
 

@@ -383,7 +383,7 @@ func TestTheFirstTurnIsGivenTheReposRulesAndItsTicket(t *testing.T) {
 				t.Errorf("the rules message does not say %q:\n%s", s, first[0].Body)
 			}
 		}
-		if second, _ := x.Delivered(2); len(second) != 0 {
+		if second, _ := x.Delivered(2); len(second) != 1 || second[0].Kind != "unfinished" {
 			t.Errorf("attempt 2 was given %+v: the rules are sent once", second)
 		}
 		return err
