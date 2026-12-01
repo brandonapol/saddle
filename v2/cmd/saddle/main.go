@@ -46,7 +46,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 1 && args[0] == "mcp" {
 		return mcp.Main(context.Background(), os.Getenv, buildID(), os.Stdin, stdout, stderr)
 	}
-	fmt.Fprintln(stderr, "usage: saddle2 version | states | up [--trace file] | turn <attempt> | usage [--since 24h] [--json] | mcp")
+	if len(args) > 0 && args[0] == "engine" {
+		return runEngine(args[1:], stderr)
+	}
+	if len(args) > 0 && args[0] == "down" {
+		return runDown(args[1:], stderr)
+	}
+	fmt.Fprintln(stderr, "usage: saddle2 version | states | up [--trace file] | engine [--foreground] | down [--turns] | turn <attempt> | usage [--since 24h] [--json] | mcp")
 	fmt.Fprintln(stderr, "Saddle v2 is under construction: see docs/v2/ARCHITECTURE.md.")
 	return 2
 }

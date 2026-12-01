@@ -504,7 +504,7 @@ func TestSnapshotQueriesUseIndexes(t *testing.T) {
 	}
 	args := map[string][]any{
 		"live": {MaxLive}, "ended": {MaxEnded}, "questions": {MaxOpen},
-		"events": {int64(10), MaxEvents}, "oldest": {}, "pending": {int64(1)},
+		"events": {int64(10), MaxEvents}, "oldest": {}, "pending": {int64(1)}, "running": {},
 	}
 	for name, q := range snapshotQueries {
 		a, ok := args[name]

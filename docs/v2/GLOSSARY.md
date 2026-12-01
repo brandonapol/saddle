@@ -53,6 +53,18 @@ One meaning per word. This is the v2 vocabulary ([ARCHITECTURE.md](ARCHITECTURE.
 - **forge**: the git host. GitHub at 2.0.
 - **base**: the branch every task is cut from and every PR targets (main).
 
+## The engine
+
+- **tick**: one pass of the engine: observe, plan, apply.
+- **observation**: what one tick read: the database, which turns are
+  running, the forge's open PRs and the time. The plan is decided from it
+  alone.
+- **action**: one thing the plan says to do, such as start a turn or create
+  a worktree. Applying one twice changes nothing more. Not an "effect",
+  which is what a transition says must follow it.
+- **heartbeat**: the engine's record of its last tick (when, how long, its
+  build and pid), for status and the TUI.
+
 ## Talking to agents
 
 - **inbox**: the queue of messages for an agent. The only way anything

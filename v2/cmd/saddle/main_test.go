@@ -42,6 +42,24 @@ func TestTurnNeedsAnAttempt(t *testing.T) {
 	}
 }
 
+func TestEngineAndDownTakeNoArguments(t *testing.T) {
+	for _, args := range [][]string{{"engine", "now"}, {"down", "t1"}, {"down", "-no-such-flag"}} {
+		var out, errb bytes.Buffer
+		if code := run(args, &out, &errb); code != 2 || !strings.Contains(errb.String(), "usage: saddle2 "+args[0]) {
+			t.Errorf("%q: exit %d, stderr %q; want 2 and the usage", args, code, errb.String())
+		}
+	}
+}
+
+// With no engine running, down has nothing to wait for. It leaves its
+// request behind, which the next engine clears when it starts.
+func TestDownWithNoEngineSucceeds(t *testing.T) {
+	var out, errb bytes.Buffer
+	if code := run([]string{"down", "-state", t.TempDir()}, &out, &errb); code != 0 {
+		t.Fatalf("exit %d, stderr %q", code, errb.String())
+	}
+}
+
 func TestStatesPrintsTheTransitionTable(t *testing.T) {
 	var out, errb bytes.Buffer
 	if code := run([]string{"states"}, &out, &errb); code != 0 {
