@@ -210,7 +210,7 @@ func TestAutoMergeIsAskedForOnceAndAMergedTaskIsCleanedUp(t *testing.T) {
 	// CI goes green and the forge merges. Saddle never does.
 	m.f.SetCheck(pr, "ci", forge.Passed)
 	died := false
-	m.e.o.step = func(name string) {
+	m.e.o.Step = func(name string) {
 		if name == "worktree removed" && !died {
 			died = true
 			panic("the engine dies between removing the worktree and recording the merge")

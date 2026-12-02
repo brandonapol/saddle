@@ -275,7 +275,7 @@ func TestPublishCutShortAtEveryStepOpensOnePR(t *testing.T) {
 			p := newPub(t, nil)
 			p.commit("b.txt", "two", "Add b")
 			p.finish("Add b", body)
-			p.e.o.step = func(name string) {
+			p.e.o.Step = func(name string) {
 				if name == at {
 					panic(crash)
 				}
@@ -294,7 +294,7 @@ func TestPublishCutShortAtEveryStepOpensOnePR(t *testing.T) {
 			if at == "pr opened" && p.calls("CreatePR") != 1 {
 				t.Fatalf("%d PRs opened before the crash; want the one whose number was never stored", p.calls("CreatePR"))
 			}
-			p.e.o.step = nil
+			p.e.o.Step = nil
 			if err := p.publish(); err != nil {
 				t.Fatal(err)
 			}

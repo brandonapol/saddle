@@ -831,6 +831,54 @@ In `internal/tui/views` (#984), built from the TUI design canvas:
 - Shown but not yet written by anything: base's CI (the setting
   `base.checks`) and the `prs` cache.
 
+## The soak
+
+`internal/soak` (#985) is tests only. One harness runs the real engine,
+store, state machine, turn wrapper and MCP server against the fake driver,
+the fake forge, real git in a temp directory and a clock that only the
+harness moves, and takes a seeded set of approved tickets to their end with
+autopilot on.
+
+- **A scenario** is generated from a seed: the repo's merge rules (required
+  checks, required up to date, a merge queue, or no required checks), whether
+  a review is required, the slots, how often the owner retries a blocked
+  task, and one fault per ticket dealt from a fixed deck, so three seeds of
+  ten tickets deal every fault. The faults: a turn that crashes, hangs, hits
+  quota, loses auth, ends without `finish`, has its wrapper killed, asks a
+  question, finishes with uncommitted work, breaks the repo's rules or its
+  check, or leaves a process behind; CI that is red once, flaky, or red past
+  the fix cap; a PR merged or pushed to by hand; two tickets that write one
+  file neither declares; overlapping `Touches`; `After`. Beside them the
+  engine is killed at seeded steps, the forge times out, its rate limit runs
+  low, main goes red and the database is held by another writer.
+- **A round**: the harness waits until no turn will end by itself and the
+  engine has made a tick, from a read later than the harness's last write,
+  with nothing in flight and nothing to launch (`Options.Tick`). It checks
+  the invariants, lets the owner and the world act (answers, retries, CI
+  verdicts, reviews, pushes by hand), and moves the clock one forge
+  interval on. No sleep stands in for an event.
+- **The fake forge merges for real**: a merge is a squash onto main in the
+  bare origin (`fake.Forge.Lands`), an update is a rebase there, and whether
+  a PR conflicts is a merge in memory, so the conflicts are git's.
+- **Invariants, each round**: the audit log replayed through
+  `core.Transition` is legal at every step and ends at each task's stored
+  state; a task has at most one running attempt and one PR, a ticket at
+  most one live task; a PR targets main and carries only its own task's
+  commits; no worktree belongs to a task that is merged or closed; no task
+  sits longer than 20 minutes in a state that is not terminal without a
+  retry, an open question or a reason that is still true; no action is
+  applied over and over with the clock stopped.
+- **The end**: every ticket is merged, or blocked because its faults
+  outlast the owner's patience, with the reason those faults give, or waits
+  behind such a one.
+- A failure prints its seed and the command that replays it.
+  `make -C v2 check` runs three seeds of ten tickets. The nightly run is
+  `SOAK_LONG=1 go test -race -timeout 60m -run TestSoak ./internal/soak` in
+  `v2/`: five seeds of a hundred tickets (`SOAK_SEEDS`, `SOAK_FROM`,
+  `SOAK_TICKETS` change that; `SOAK_SEED=n` runs one seed).
+- Faults left out, each with the bug that keeps it out, are the `skipped`
+  table in `scenario_test.go`.
+
 ## Code layout
 
 ```
@@ -849,6 +897,7 @@ v2/                      module github.com/brandonapol/saddle/v2
   internal/mcp/          the MCP server, both toolsets
   internal/tui/
   internal/cli/
+  internal/soak/         tests only: the whole of v2 against the fakes
 ```
 
 v2 lives beside v1 in `v2/` with its own `go.mod` until it can run saddle's
