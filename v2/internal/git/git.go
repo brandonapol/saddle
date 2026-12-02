@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -44,7 +45,7 @@ const setupMarker = "saddle-setup-done"
 
 // fetchMu keeps two tasks from updating origin/<base> at once, which git
 // refuses with "cannot lock ref".
-var fetchMu sync.Mutex
+var fetchMu, removeMu sync.Mutex
 
 func (r Repo) base() string {
 	if r.Base == "" {
@@ -67,6 +68,10 @@ func run(ctx context.Context, dir, name string, args ...string) (string, error) 
 		}
 	}
 	cmd.Env = append(cmd.Env, "GIT_TERMINAL_PROMPT=0", "GIT_EDITOR=true", "LC_ALL=C")
+	// A cancelled command is told to stop and killed only if it does not:
+	// git killed outright leaves its index.lock, which fails every later
+	// command in that worktree.
+	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
 	cmd.WaitDelay = 5 * time.Second
 	out, err := cmd.CombinedOutput()
 	text := strings.TrimSpace(string(out))
@@ -457,8 +462,11 @@ func (r Repo) Adopt(ctx context.Context, w Worktree) error {
 
 // Remove deletes the task's worktree, with anything uncommitted in it, and
 // its local branch. Either may already be gone. The branch on origin is the
-// forge's to delete.
+// forge's to delete. One at a time: deleting a branch takes the repo's
+// packed-refs lock, which git waits a second for and then fails.
 func (r Repo) Remove(ctx context.Context, w Worktree) error {
+	removeMu.Lock()
+	defer removeMu.Unlock()
 	if w.present(ctx) {
 		if _, err := git(ctx, r.Dir, "worktree", "remove", "--force", w.Dir); err != nil {
 			return err
