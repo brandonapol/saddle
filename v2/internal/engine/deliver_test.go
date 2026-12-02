@@ -108,7 +108,7 @@ func (w *world) dieAt(step string) (gone func()) {
 	o := w.o
 	var mu sync.Mutex
 	hit := false
-	o.step = func(name string) {
+	o.Step = func(name string) {
 		mu.Lock()
 		first := name == step && !hit
 		hit = hit || first
@@ -147,7 +147,7 @@ func TestMessagesAreDeliveredInOrderAndOnceAcrossACrashAtEveryStep(t *testing.T)
 		var mu sync.Mutex
 		steps := 0
 		o := w.o
-		o.step = func(name string) {
+		o.Step = func(name string) {
 			if strings.Contains(name, "close") {
 				return // a turn that ends as it is observed is closed, or not: not a step of this sequence
 			}

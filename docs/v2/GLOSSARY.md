@@ -191,6 +191,19 @@ One meaning per word. This is the v2 vocabulary ([ARCHITECTURE.md](ARCHITECTURE.
 - **trace**: the per-frame timings `saddle up --trace <file>` writes, for
   measuring a real run.
 
+## Testing
+
+- **soak**: the test that runs the whole of v2 against the fake driver, the
+  fake forge and a fake clock, and takes a seeded set of tickets to their
+  end. Not "integration test", which is any test of two packages.
+- **seed**: the number a soak's scenario is generated from. The same seed
+  is the same tickets, faults and repo rules.
+- **fault**: one thing the soak makes go wrong for a ticket or for the
+  world: a turn that hangs, red CI, a PR merged by hand, the engine killed.
+- **round**: one step of the soak: everything comes to rest, the invariants
+  are checked, the world acts, and the fake clock moves on. Not a tick,
+  which is the engine's.
+
 ## Commands
 
 Every command writes rows and exits; none talks to the engine. One that

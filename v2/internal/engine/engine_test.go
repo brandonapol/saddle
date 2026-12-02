@@ -228,7 +228,7 @@ func newWorld(t *testing.T) *world {
 	}
 	w.o = Options{StateDir: w.state, Exe: self, Build: "test", Clock: w.clock, Config: cfg,
 		Repo: git.Repo{Dir: repo, Worktrees: filepath.Join(w.state, "worktrees")}}
-	w.o.tick = func(now int64, applied int) {
+	w.o.Tick = func(now, _ int64, applied, _ int) {
 		w.mu.Lock()
 		defer w.mu.Unlock()
 		w.ticks = append(w.ticks, tick{now, applied})
@@ -517,7 +517,7 @@ func TestCrashAtEveryStepRepeatsNothing(t *testing.T) {
 		var mu sync.Mutex
 		steps := 0
 		o := w.o
-		o.step = func(name string) {
+		o.Step = func(name string) {
 			if strings.Contains(name, "close") {
 				return // a turn that ends as it is observed is closed, or not: not a step of this sequence
 			}
@@ -664,7 +664,7 @@ func TestAPanicInAnActionIsAnEventAndARetry(t *testing.T) {
 	id := w.spawn("Add a thing", fake.Finishes())
 	var once sync.Once
 	o := w.o
-	o.step = func(name string) {
+	o.Step = func(name string) {
 		if name == "worktree made" {
 			once.Do(func() { panic("boom") })
 		}

@@ -26,6 +26,10 @@ type Forge struct {
 	// (a test with a real git repo reads it from there). A changed head is a
 	// push: checks start again.
 	Heads func(branch string) string
+	// Lands, when set before use, is asked to put a PR's branch into base
+	// when the fake merges it (a test with a real git repo merges it there).
+	// False means the branch conflicts: the PR is Conflicting and stays open.
+	Lands func(pr forge.PR) bool
 
 	mu       sync.Mutex
 	settings forge.Settings
@@ -173,6 +177,10 @@ func (f *Forge) newHead(pr *forge.PR, sha string) {
 // merge puts a PR into base. Where the repo requires up to date, every
 // other open PR is now behind.
 func (f *Forge) merge(pr *forge.PR) {
+	if f.Lands != nil && !f.Lands(clone(*pr)) {
+		pr.Mergeable = forge.Conflicting
+		return
+	}
 	pr.State, pr.AutoMerge, pr.InQueue = forge.Merged, false, false
 	for _, other := range f.open() {
 		other.Behind = f.settings.UpToDate
@@ -327,7 +335,9 @@ func (f *Forge) Merge(_ context.Context, n int64, headSHA string, method forge.M
 		case !f.mergeable(pr):
 			return fmt.Errorf("PR #%d: the repo's rules are not met", n)
 		}
-		f.merge(pr)
+		if f.merge(pr); pr.State != forge.Merged {
+			return fmt.Errorf("PR #%d conflicts with %s", n, pr.Base)
+		}
 		return nil
 	}, headSHA, method)
 }

@@ -59,8 +59,8 @@ var appliers = map[core.Do]applier{
 // step marks a point between two steps of an action, where a test kills the
 // engine.
 func (e *Engine) step(name string) {
-	if e.o.step != nil {
-		e.o.step(name)
+	if e.o.Step != nil {
+		e.o.Step(name)
 	}
 }
 

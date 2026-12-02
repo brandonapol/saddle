@@ -48,8 +48,13 @@ type Options struct {
 
 	desktop func(ctx context.Context, text string) error // tests: in place of the desktop notification
 
-	step func(string)                 // tests: called between the steps of an action, and after each one
-	tick func(now int64, applied int) // tests: called at the end of each tick
+	// Step and Tick are for tests and the soak. Step is called between the
+	// steps of an action, and after each one. Tick is called at the end of
+	// each tick with its time, the newest event it read, the actions it
+	// launched and the actions that were in flight when it began: a tick
+	// with neither, at a cursor, means nothing was left to do as of then.
+	Step func(string)
+	Tick func(now, cursor int64, launched, busy int)
 }
 
 // ErrRunning means another engine holds this repo's lock.
@@ -274,8 +279,8 @@ func (e *Engine) tick(ctx context.Context) (next time.Time, stop bool, err error
 			launched++
 		}
 	}
-	if e.o.tick != nil {
-		e.o.tick(obs.Now, launched)
+	if e.o.Tick != nil {
+		e.o.Tick(obs.Now, snap.Cursor, launched, len(busy))
 	}
 	// What the tick itself writes: retries nothing plans any more go, and
 	// the heartbeat is written when the tick did something or it is old.
