@@ -153,7 +153,7 @@ func TestDoctorOnAHealthyMachine(t *testing.T) {
 			t.Errorf("%s is %+v; want everything ok but required checks, and only grok not verified", name, c)
 		}
 	}
-	if c := checks["required checks"]; len(checks) != 15 || c.Status != "warn" ||
+	if c := checks["required checks"]; len(checks) != 16 || c.Status != "warn" ||
 		c.Detail != "main requires no status checks; saddle is waiting for all of them itself." || c.Fix != "Add required checks to the ruleset to let the forge hold PRs." {
 		t.Errorf("got %d checks, and required checks is %+v", len(checks), c)
 	}
@@ -174,20 +174,20 @@ func TestDoctorOnAHealthyMachine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if f := gather(context.Background(), m.snap(t), m.state, cfg, false); len(m.asked) != 0 || f.Providers != nil || f.BaseErr != "" || f.PushErr != "" || len(core.LocalChecks(f)) != 4 {
+	if f := gather(context.Background(), m.snap(t), m.state, cfg, false); len(m.asked) != 0 || f.Providers != nil || f.BaseErr != "" || f.PushErr != "" || len(core.LocalChecks(f)) != 5 {
 		t.Errorf("the local facts are %+v, and the forge was asked %q", f, m.asked)
 	}
 	m.sh(t, repo, "git remote set-url origin "+m.origin)
 
 	text := ok(t, "doctor", "--state", m.state)
-	for _, line := range []string{"ok    git ", "ok    provider claude  1.2.3\n", "warn  required checks  main requires no status checks",
+	for _, line := range []string{"ok    Jev              off: ", "ok    git ", "ok    provider claude  1.2.3\n", "warn  required checks  main requires no status checks",
 		"\n                       fix: Add required checks to the ruleset"} {
 		if !strings.Contains(text, line) {
 			t.Errorf("doctor printed\n%s\nwithout %q", text, line)
 		}
 	}
-	if n := strings.Count(text, "\n"); n != 16 {
-		t.Errorf("doctor printed %d lines, want 15 checks and one fix:\n%s", n, text)
+	if n := strings.Count(text, "\n"); n != 17 {
+		t.Errorf("doctor printed %d lines, want 16 checks and one fix:\n%s", n, text)
 	}
 	snap := m.snap(t)
 	if bad := core.FailingChecks(snap.Settings[core.DoctorKey].Value); len(bad) != 1 || bad[0].Name != "required checks" || snap.Settings[core.DoctorKey].UpdatedBy != "doctor" {

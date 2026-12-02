@@ -21,6 +21,7 @@ import (
 	"github.com/brandonapol/saddle/v2/internal/forge"
 	"github.com/brandonapol/saddle/v2/internal/git"
 	"github.com/brandonapol/saddle/v2/internal/store"
+	"github.com/brandonapol/saddle/v2/internal/triage"
 )
 
 func init() {
@@ -78,6 +79,7 @@ func gather(ctx context.Context, snap store.Snapshot, dir string, cfg config.Con
 	g := git.Repo{Dir: repo, Base: cfg.Repo.Base}.Preflight(ctx, network)
 	f := core.DoctorFacts{Git: g.Version, GitErr: said(g.Err), Dirty: g.Dirty, Check: cfg.Repo.Check, Base: cfg.Repo.Base, BaseErr: said(g.Base),
 		PushErr: said(g.Push), Signing: g.Signing, Forge: cfg.Forge.CLI != "none", Automerge: snap.Settings["automerge"].Value == "on"}
+	_, f.Jev = triage.Key()
 	if word := strings.Fields(cfg.Repo.Check); len(word) > 0 {
 		found := exec.CommandContext(ctx, "sh", "-c", `command -v -- "$1"`, "sh", word[0])
 		found.Dir = repo

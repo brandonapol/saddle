@@ -8,6 +8,7 @@ const (
 	DoDeliver     Do = "deliver"      // send a blocked or published task back to work on its undelivered messages
 	DoInterrupt   Do = "interrupt"    // stop the running turn of a task that was sent an interrupt
 	DoNotifyOwner Do = "notify_owner" // tell the owner, once, of each question that is theirs and each blocked task
+	DoTriage      Do = "triage"       // ask Jev who has to answer a worker's question; Arg is the question's id
 )
 
 // Unfinished is the engine's message to an agent whose last turn ended
@@ -21,18 +22,22 @@ type ObservedQuestion struct {
 	ID, Task int64
 	Asked    int64
 	Body     string
+	Triage   string // what triage advised: "" until Jev was asked, then TriageOwner or anything else
 }
 
+// TriageOwner is the triage of a question Jev was sure only the owner can answer.
+const TriageOwner = "owner"
+
 // OwnersAt is when a question becomes the owner's to answer: at once when
-// the orchestrator asked it (ask_owner), and escalateAfter milliseconds
-// after it was asked when a worker did, the orchestrator not having
-// answered. It is a time on the question's row: nothing is set when it
-// passes, and an answer at any time ends it.
-func OwnersAt(asked int64, askerRole string, escalateAfter int64) int64 {
-	if askerRole == Orchestrator {
-		return asked
+// the orchestrator asked it (ask_owner) or triage advised the owner, and
+// escalateAfter milliseconds after it was asked when a worker did, the
+// orchestrator not having answered. It is a time on the question's row:
+// nothing is set when it passes, and an answer at any time ends it.
+func (q ObservedQuestion) OwnersAt(askerRole string, escalateAfter int64) int64 {
+	if askerRole == Orchestrator || q.Triage == TriageOwner {
+		return q.Asked
 	}
-	return asked + escalateAfter
+	return q.Asked + escalateAfter
 }
 
 // Notice is one thing the owner is told once, at At or after.
@@ -61,7 +66,7 @@ func Notices(o Observation) (out []Notice) {
 		}
 	}
 	for _, q := range o.Questions {
-		out = append(out, Notice{Key: fmt.Sprintf("question:%d", q.ID), At: OwnersAt(q.Asked, tasks[q.Task].Role, o.EscalateAfter),
+		out = append(out, Notice{Key: fmt.Sprintf("question:%d", q.ID), At: q.OwnersAt(tasks[q.Task].Role, o.EscalateAfter),
 			Text: fmt.Sprintf("Question %d from t%d: %s", q.ID, q.Task, q.Body)})
 	}
 	return out

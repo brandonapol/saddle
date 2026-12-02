@@ -31,12 +31,12 @@ func (e *Engine) observeInbox(o *core.Observation, snap store.Snapshot) {
 		}
 	}
 	for _, q := range snap.Questions {
-		o.Questions = append(o.Questions, core.ObservedQuestion{ID: q.ID, Task: q.Task, Asked: q.Asked, Body: q.Body})
+		o.Questions = append(o.Questions, core.ObservedQuestion{ID: q.ID, Task: q.Task, Asked: q.Asked, Body: q.Body, Triage: q.Triage})
 	}
 	n := e.cfg().Notify
 	o.EscalateAfter, o.Notify = e.cfg().Questions.EscalateAfter.Milliseconds(), n.Desktop || n.Webhook != ""
 	o.Connected, _ = strconv.ParseInt(snap.Settings[store.Connected].Value, 10, 64)
-	o.Notified = map[string]bool{}
+	o.Notified, o.Triage = map[string]bool{}, e.hasKey()
 	for _, key := range strings.Fields(snap.Settings[notified].Value) {
 		o.Notified[key] = true
 	}

@@ -34,7 +34,7 @@ func find(t *testing.T, checks []Check, name string) Check {
 
 func TestEveryCheckPassesOnAHealthyMachine(t *testing.T) {
 	checks := all(healthy())
-	want := "git checkout check disk base push provider-claude provider-codex forge forge-scopes auto-merge reviews signed-commits required-checks"
+	want := "git checkout check disk Jev base push provider-claude provider-codex forge forge-scopes auto-merge reviews signed-commits required-checks"
 	var names []string
 	for _, c := range checks {
 		names = append(names, strings.ReplaceAll(c.Name, " ", "-"))
@@ -45,8 +45,8 @@ func TestEveryCheckPassesOnAHealthyMachine(t *testing.T) {
 	if got := strings.Join(names, " "); got != want {
 		t.Errorf("the checks are\n%s, want\n%s", got, want)
 	}
-	if got := LocalChecks(healthy()); len(got) != 4 {
-		t.Errorf("there are %d local checks, want git, checkout, check and disk: %+v", len(got), got)
+	if got := LocalChecks(healthy()); len(got) != 5 || got[4].Detail != "off: `saddle2 auth jev` stores a key, and without one a question takes its usual route" {
+		t.Errorf("there are %d local checks, want git, checkout, check, disk and Jev, which is off: %+v", len(got), got)
 	}
 }
 

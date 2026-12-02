@@ -50,10 +50,10 @@ func TestAQuestionIsTheOwnersOnceTheOrchestratorHasNotAnsweredInTime(t *testing.
 	o := Observation{EscalateAfter: after, Notify: true, Notified: map[string]bool{},
 		Tasks:     []ObservedTask{orchestrator(1, "ready:held"), task(2, "blocked:question", true)},
 		Questions: []ObservedQuestion{{ID: 5, Task: 2, Asked: 1000, Body: "Which API?"}}}
-	if at := OwnersAt(1000, "worker", after); at != 1000+after {
+	if at := (ObservedQuestion{Asked: 1000}).OwnersAt("worker", after); at != 1000+after {
 		t.Errorf("a worker's question is the owner's at %d; want escalate_after later", at)
 	}
-	if at := OwnersAt(1000, Orchestrator, after); at != 1000 {
+	if at := (ObservedQuestion{Asked: 1000}).OwnersAt(Orchestrator, after); at != 1000 {
 		t.Errorf("the orchestrator's question is the owner's at %d; want at once", at)
 	}
 	notify := func(o Observation) (Action, bool) {

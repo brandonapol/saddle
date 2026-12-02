@@ -26,7 +26,7 @@ const (
 // Dos is every action Plan may return.
 var Dos = []Do{DoStartTurn, DoCloseDeadAttempt, DoCreateWorktree, DoPublish, DoSetReason, DoProvidersOut,
 	DoDeliver, DoInterrupt, DoNotifyOwner, DoObservePR, DoRequestMerge, DoCancelMerge, DoUpdateBranch,
-	DoRetryFix, DoUnlabel, DoAutopilot, DoWakeOrchestrator, DoFireLoop}
+	DoRetryFix, DoUnlabel, DoAutopilot, DoWakeOrchestrator, DoFireLoop, DoTriage}
 
 // Action is one thing the engine must do. It is data: Plan returns the same
 // action for as long as the stored state still calls for it, so applying
@@ -118,6 +118,7 @@ type Observation struct {
 	EscalateAfter int64              // [questions] escalate_after, in milliseconds
 	Notify        bool               // [notify] names a way to tell the owner
 	Notified      map[string]bool    // the notices already sent: settings.notified
+	Triage        bool               // Jev has a key: it is asked about each worker's question, once
 
 	Forge     ForgeRead // the last read of the forge
 	Automerge bool      // the automerge setting: saddle asks the forge to merge
@@ -156,6 +157,9 @@ func wantsTurn(t ObservedTask) bool { return t.State == Working && t.Reason != "
 // that arrive during its turn are one wake when it ends, and a wake waits
 // while the owner's own session is there to take them with wait (#978).
 // While pause is on or the time budget has passed no turn is started.
+//
+// Triage (#992) is advice: a worker's question that has none yet is put to
+// Jev when there is a key, and only TriageOwner changes anything.
 func Plan(o Observation) []Action {
 	var out []Action
 	add := func(a Action, inputs ...any) {
@@ -219,6 +223,12 @@ func Plan(o Observation) []Action {
 		add(Action{Do: DoNotifyOwner}, due)
 		if len(due) == 0 { // nothing yet: it is planned so that the engine wakes when something is
 			out[len(out)-1].After = next
+		}
+	}
+	for _, q := range o.Questions { // one at a time, on no task's lane: nothing waits for the advice
+		if t, live := tasks[q.Task]; o.Triage && q.Triage == "" && live && t.Role != Orchestrator {
+			add(Action{Do: DoTriage, Arg: fmt.Sprint(q.ID)}, q.ID)
+			break
 		}
 	}
 	if steps, next := Loops(o); len(steps) > 0 {

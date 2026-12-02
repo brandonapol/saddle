@@ -19,6 +19,7 @@ import (
 	"github.com/brandonapol/saddle/v2/internal/git"
 	"github.com/brandonapol/saddle/v2/internal/mcp"
 	"github.com/brandonapol/saddle/v2/internal/store"
+	"github.com/brandonapol/saddle/v2/internal/triage"
 	"github.com/brandonapol/saddle/v2/internal/tui"
 	"github.com/brandonapol/saddle/v2/internal/turn"
 )
@@ -71,6 +72,7 @@ func runEngine(e *Env) error {
 		if cfg.Forge.CLI != "none" {
 			o.Forge = forge.NewGitHub(repo, "saddle/", forge.ExecGH)
 		}
+		o.Jev = triage.HTTP{}
 		o.Preflight = func(ctx context.Context) { _, _ = preflight(ctx, s, dir, cfg) }
 		err = engine.Run(ctx, s, o)
 	}

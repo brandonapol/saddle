@@ -48,7 +48,7 @@ type Snapshot struct {
 var snapshotQueries = map[string]string{
 	"live":      "SELECT " + taskCols + " FROM tasks WHERE state NOT IN ('merged','closed') ORDER BY id LIMIT ?",
 	"ended":     "SELECT " + taskCols + " FROM tasks WHERE state IN ('merged','closed') ORDER BY since DESC LIMIT ?",
-	"questions": "SELECT id, task, body, options, asked FROM questions WHERE answer IS NULL ORDER BY id LIMIT ?",
+	"questions": "SELECT id, task, body, options, asked, triage FROM questions WHERE answer IS NULL ORDER BY id LIMIT ?",
 	"events":    "SELECT id, ts, task, kind, data FROM events WHERE id > ? ORDER BY id LIMIT ?",
 	"oldest":    "SELECT COALESCE(MIN(id), 0), COALESCE(MAX(id), 0) FROM events",
 	"pending":   pendingQuery,
@@ -90,7 +90,7 @@ func (s *Store) Snapshot(ctx context.Context, since int64) (Snapshot, error) {
 	for rows.Next() {
 		var q Question
 		var opts string
-		if err := rows.Scan(&q.ID, &q.Task, &q.Body, &opts, &q.Asked); err != nil {
+		if err := rows.Scan(&q.ID, &q.Task, &q.Body, &opts, &q.Asked, &q.Triage); err != nil {
 			rows.Close()
 			return snap, err
 		}

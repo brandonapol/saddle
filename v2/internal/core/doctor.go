@@ -34,6 +34,7 @@ type DoctorFacts struct {
 	Check       string // [repo] check
 	CheckFound  bool   // its program can be run
 	FreeMB      int64  // room for worktrees
+	Jev         string // where Jev's key comes from, "file" or "env"; "" is none
 
 	Base, BaseErr, PushErr  string // the base branch; why origin lacks it; why origin refuses a push
 	Providers               []ProviderFacts
@@ -73,8 +74,9 @@ func LocalChecks(f DoctorFacts) []Check {
 	if f.FreeMB < 1024 {
 		disk.Status = "fail"
 	}
+	jev := verdict("Jev", "on ("+f.Jev+")", f.Jev == "", "ok", "off: `saddle2 auth jev` stores a key, and without one a question takes its usual route", "")
 	return []Check{git, verdict("checkout", "the main checkout is clean", f.Dirty > 0, "warn",
-		fmt.Sprintf("%d tracked files have uncommitted changes in the main checkout", f.Dirty), "commit or stash them: tasks are cut from origin/"+f.Base+" and will not have them"), check, disk}
+		fmt.Sprintf("%d tracked files have uncommitted changes in the main checkout", f.Dirty), "commit or stash them: tasks are cut from origin/"+f.Base+" and will not have them"), check, disk, jev}
 }
 
 // NetworkChecks are the checks that ask origin, the forge or a provider's

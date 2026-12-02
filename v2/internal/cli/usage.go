@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"text/tabwriter"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"github.com/brandonapol/saddle/v2/internal/config"
 	"github.com/brandonapol/saddle/v2/internal/core"
 	"github.com/brandonapol/saddle/v2/internal/store"
+	"github.com/brandonapol/saddle/v2/internal/triage"
 )
 
 func init() {
@@ -35,7 +37,7 @@ func runInit(e *Env) error {
 
 // usage prints tokens and cost per task and provider, read from the usage
 // table. A cost priced from config's [providers.<name>.price] rather than
-// reported is marked with ~.
+// reported is marked with ~. The last row is Jev's calls, if any; not in --json.
 func usage(e *Env) error {
 	since := e.Flags.Duration("since", 24*time.Hour, "how far back to sum")
 	asJSON := e.Flags.Bool("json", false, "print JSON")
@@ -72,5 +74,13 @@ func usage(e *Env) error {
 		}
 		fmt.Fprintf(w, "t%d\t%s\t%d\t%d\t%s$%.2f\n", u.Task, u.Provider, u.In, u.Out, mark, u.Cost)
 	}
-	return w.Flush()
+	calls, err := s.TriageCalls(context.Background(), time.Now().Add(-*since).UnixMilli())
+	var tokens int64
+	for _, c := range calls {
+		tokens += c.TokensIn
+	}
+	if len(calls) > 0 { // priced at Jev's list price: it reports tokens, not cost
+		fmt.Fprintf(w, "Jev\ttriage\t%d\t%d calls\t~$%.6f\n", tokens, len(calls), float64(tokens)/1e6*triage.InputUSDPerMillion)
+	}
+	return errors.Join(err, w.Flush())
 }

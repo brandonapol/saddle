@@ -27,6 +27,7 @@ var MayWriteFiles = map[string]string{
 	"turn":    "writes attempt logs and the files a driver asks for",
 	"git":     "creates and removes worktrees",
 	"connect": "writes and removes an agent CLI's MCP entry and skill in the repo, for `saddle connect`",
+	"triage":  "writes Jev's key to the user's credentials file, outside any repo, for `saddle auth jev`",
 	"guard":   "reads the source tree; writes nothing",
 }
 

@@ -212,7 +212,7 @@ func (s *Store) Watch(ctx context.Context, every time.Duration) (<-chan struct{}
 // are kept. Unset means 30 days.
 const RetainEventsDays = "retain.events_days"
 
-// Prune deletes events and usage older than the retention setting and
+// Prune deletes events, usage and triage calls older than the retention setting and
 // returns how many rows went.
 func (s *Store) Prune(ctx context.Context) (int64, error) {
 	var n int64
@@ -226,7 +226,7 @@ func (s *Store) Prune(ctx context.Context) (int64, error) {
 			}
 		}
 		cut := t.now - int64(days)*24*time.Hour.Milliseconds()
-		for _, q := range []string{"DELETE FROM events WHERE ts < ?", "DELETE FROM usage WHERE minute < ? / 60000"} {
+		for _, q := range []string{"DELETE FROM events WHERE ts < ?", "DELETE FROM usage WHERE minute < ? / 60000", "DELETE FROM triage_calls WHERE at < ?"} {
 			res, err := t.tx.Exec(q, cut)
 			if err != nil {
 				return err
