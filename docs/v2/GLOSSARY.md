@@ -91,6 +91,12 @@ One meaning per word. This is the v2 vocabulary ([ARCHITECTURE.md](ARCHITECTURE.
 - **escalate**: a worker's question becomes the owner's because the
   orchestrator left it unanswered for `[questions] escalate_after`. It is a
   time on the question's row; nothing is set when it passes.
+- **triage**: asking Jev, a cheap decision model, who has to answer a
+  worker's question. A sure "owner" makes the question the owner's at
+  once instead of after `escalate_after`. It is advice: without a key, or
+  when the call fails, nothing changes. Not a state, and not a judgment
+  of a task's work. What it advised, `owner` or `orchestrator`, is on
+  the question's row; `triage_calls` logs every call.
 - **notification**: what tells the owner, outside saddle, of a question
   that is theirs or a task that is blocked: `[notify] desktop` and
   `webhook`. Sent once for each.
@@ -233,7 +239,10 @@ inside it. The binary is `saddle2` until the cutover (#986).
 - **`saddle logs`**: print the log of a task's newest attempt as text;
   `-f` follows it until the turn ends.
 - **`saddle attach`**: attach to a task's session.
-- **`saddle usage`**: print usage per task and provider.
+- **`saddle usage`**: print usage per task and provider, and Jev's calls.
+- **`saddle auth`**: `saddle auth jev` stores the key for triage in the
+  owner's config directory, outside the repo; `--status` says whether one
+  is set, `--clear` removes it. It never prints the key.
 - **`saddle doctor`**: print the preflight: what is not set up to work.
   It exits 1 when a preflight check fails. It changes neither the repo nor
   the forge.

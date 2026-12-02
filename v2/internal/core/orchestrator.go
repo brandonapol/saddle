@@ -87,7 +87,7 @@ func Digest(o Observation, ended []ObservedTask, last int64) string {
 		whose := "yours to answer or to pass on with ask_owner"
 		if role[q.Task] == Orchestrator {
 			whose = "you asked the owner"
-		} else if OwnersAt(q.Asked, role[q.Task], o.EscalateAfter) <= o.Now {
+		} else if q.OwnersAt(role[q.Task], o.EscalateAfter) <= o.Now {
 			whose = "the owner's now, and still yours to answer"
 		}
 		questions = append(questions, fmt.Sprintf("question %d from t%d, %s ago, %s: %s", q.ID, q.Task, ago(o.Now, q.Asked), whose, short(q.Body, 120)))

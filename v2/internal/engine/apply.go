@@ -43,6 +43,7 @@ var appliers = map[core.Do]applier{
 	core.DoDeliver:          {(*Engine).deliver, time.Minute},
 	core.DoInterrupt:        {(*Engine).interrupt, time.Minute},
 	core.DoNotifyOwner:      {(*Engine).notifyOwner, time.Minute},
+	core.DoTriage:           {(*Engine).triage, time.Minute},
 	core.DoObservePR:        {(*Engine).observePR, 5 * time.Minute},
 	core.DoRequestMerge:     {(*Engine).askForge, time.Minute},
 	core.DoCancelMerge:      {(*Engine).askForge, time.Minute},

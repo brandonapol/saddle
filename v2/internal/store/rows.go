@@ -88,6 +88,7 @@ type Question struct {
 	Body       string
 	Options    []string
 	Asked      int64
+	Triage     string // what triage advised: "" until Jev was asked; a snapshot fills it
 	Answered   bool
 	Answer     string
 	AnsweredBy string

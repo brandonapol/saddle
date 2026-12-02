@@ -19,6 +19,7 @@ import (
 	"github.com/brandonapol/saddle/v2/internal/forge"
 	"github.com/brandonapol/saddle/v2/internal/git"
 	"github.com/brandonapol/saddle/v2/internal/store"
+	"github.com/brandonapol/saddle/v2/internal/triage"
 	"github.com/brandonapol/saddle/v2/internal/turn"
 )
 
@@ -42,6 +43,10 @@ type Options struct {
 	Wait  time.Duration // how long to wait for another engine to give up the lock
 	Clock turn.Clock    // nil is the real clock
 	Log   io.Writer     // what the engine did, one line each; nil is nowhere
+
+	// Jev is asked who has to answer each worker's question (#992); nil is
+	// no triage. Its key is read for each call, not kept.
+	Jev triage.Jev
 
 	// Preflight is doctor, run once in the background when the engine starts.
 	Preflight func(context.Context)

@@ -23,7 +23,17 @@ func TestMain(m *testing.M) {
 		ensured++
 		return nil
 	}
-	os.Exit(m.Run())
+	// No test reads the owner's own key for Jev, or writes their credentials file.
+	dir, err := os.MkdirTemp("", "cli-test")
+	if err != nil {
+		panic(err)
+	}
+	for k, v := range map[string]string{"JEV_TOKEN": "", "TYPESAFE_API_KEY": "", "XDG_CONFIG_HOME": dir} {
+		_ = os.Setenv(k, v)
+	}
+	code := m.Run()
+	_ = os.RemoveAll(dir)
+	os.Exit(code)
 }
 
 func run(args []string, stdout, stderr io.Writer) int {

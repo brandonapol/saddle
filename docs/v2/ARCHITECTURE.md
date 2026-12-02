@@ -48,7 +48,11 @@ A reviewer can check code against these.
 1. **One store.** All state is rows in `.saddle/state.db`. The only other
    things saddle writes are worktrees, git refs, per-attempt log files
    (append-only) and one lock file. A test fails the build when a package
-   other than `store` writes under `.saddle/`.
+   other than `store` writes under `.saddle/`. One file is written outside
+   the repo: `$XDG_CONFIG_HOME/saddle/credentials.toml` (default
+   `~/.config/saddle/`), mode 0600, which holds the key for Jev and nothing
+   else (see "Triage"). It is a secret, not state: no row, log, event or
+   attempt file holds the key, and no command prints it.
 2. **One state per task, stored.** A task's state is a column, changed only
    by `core.Transition`, in the same transaction as its event row. Nothing
    derives state by replaying events. Events are an audit log.
@@ -165,6 +169,8 @@ In `internal/engine` and `internal/core/plan.go` (#968):
   makes the interrupt an ordinary message, so it is not planned twice.
   `NotifyOwner` sends the notifications that are due and adds their keys to
   `settings.notified`. See "Messages, questions and notifications" below.
+- **`Triage`** (#992) asks Jev about one worker's question and writes the
+  call and what it advised. See "Triage" below.
 - **Adding an action** is a constant in `core.Dos`, a case in `core.Plan`,
   an apply function, and its row in the engine's `appliers` table. A test
   fails when an action has no apply function.
@@ -184,7 +190,8 @@ finishes   task, status, summary, pr_title, pr_body, at   -- the last `finish`
 attempts   id, task, provider, model, argv, resume_argv, pid, started,
            ended, outcome, detail, tokens_in, tokens_out, cost, session
 inbox      id, to_task, from, kind, body, created, delivered_attempt
-questions  id, task, body, options (json), asked, answer, answered_by
+questions  id, task, body, options (json), asked, answer, answered_by,
+           triage              -- what triage advised; '' until Jev was asked
 tickets    forge_id, title, body, approved_by, difficulty, touches,
            after, needs, state, reason, synced
 prs        task, number, head_sha, state, checks, mergeable, review,
@@ -194,6 +201,8 @@ loops      id, prompt, target, every, until, max_runs, runs, next_at, ended
 providers  name, available, out_until, detail
 usage      minute, task, provider, model, tokens_in, tokens_out, cost
 retries    key, inputs_hash, attempts, next_at, last_error
+triage_calls  id, at, purpose, task, verdict, confidence, route,
+           latency_ms, error, tokens_in        -- every call to Jev; a log
 events     id, ts, task, kind, data           -- audit; never read for state
 ```
 
@@ -373,6 +382,50 @@ In `internal/core/inbox.go`, `internal/engine/deliver.go` and
 - **The owner's commands.** `saddle2 message [--interrupt] <task> <body>`
   and `saddle2 answer <question> <answer>` call the orchestrator's `message`
   and `answer` tools as the owner.
+
+### Triage
+
+In `internal/triage`, `internal/engine/triage.go` and
+`internal/store/triage.go` (#992). Jev is TypeSafe's decision model: it
+picks one of the choices it is given and says how confident it is, for a
+fraction of a cent.
+
+- **What Jev decides.** One thing: who has to answer a worker's question.
+  v1 also asked it what a terminal was showing; v2 has no terminal (rule
+  6), and a turn ends with a typed outcome, so that purpose is gone. When
+  a worker calls `ask`, the engine sends Jev the task's title, the question
+  and its options, and asks: "Who has to answer this question from a coding
+  agent?" The choices are `owner` (only the person who owns the project
+  can: a product, scope, design, money or security decision, a secret or
+  access, approval of something risky or irreversible) and `orchestrator`
+  (another engineer who can read the ticket and the code can).
+- **What the answer changes.** `owner` with a confidence of 0.6 or more
+  (Jev's confidence is the margin between the choices) makes the question
+  the owner's from when it was asked: `OwnersAt` returns that instead of
+  `escalate_after` later, so the notification goes out at once. Nothing
+  else changes. The question is still in the orchestrator's inbox and
+  anyone may still answer it. `orchestrator`, or an unsure `owner`, is
+  the default: what happens without Jev.
+- **Advice, never a state.** The advice is a column on the question's row
+  that `core.Plan` reads; no task's state or reason depends on it, and
+  nothing waits for it. The call runs on no task's lane. With no key no
+  call is planned. A call that fails (an HTTP error, a timeout, an answer
+  that does not parse) is recorded as the default and is not tried
+  again, so a failure costs a question nothing and Jev is asked once per
+  question. Only 429 and 529 are retried, twice, inside the one call.
+- **Every call is a row** in `triage_calls`, a failed one included, as v1
+  did (#512): `saddle usage` adds a row for Jev with its calls, its input
+  tokens and what they cost at list price. Prune drops old ones.
+- **The key.** `saddle auth jev` reads it from stdin, or from a prompt that
+  does not show it, and writes the credentials file through a temporary
+  file and a rename; `--status` says whether one is set and where it comes
+  from, `--clear` removes it. `triage.Key` looks in `JEV_TOKEN`, then
+  `TYPESAFE_API_KEY`, then the file, each time it is needed: the engine is
+  detached and long-lived, so it cannot count on a shell's environment,
+  and a key stored while it runs is used by its next tick. Doctor says
+  "Jev: on (file)", "on (env)" or "off", and off is not a failure.
+- **What leaves the machine.** A question's text and its task's title go
+  to `api.typesafe.ai`, and only once a key is set.
 
 ### The orchestrator
 
@@ -908,6 +961,7 @@ v2/                      module github.com/brandonapol/saddle/v2
   internal/rules/        repo rules and PR validation
   internal/tickets/      intake and parsing
   internal/mcp/          the MCP server, both toolsets
+  internal/triage/       Jev: its key, one HTTP call, who answers a question
   internal/tui/
   internal/cli/
   internal/soak/         tests only: the whole of v2 against the fakes
