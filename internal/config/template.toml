@@ -1,0 +1,78 @@
+# Saddle's config for this repo. Saddle only reads this file, again each time
+# it changes, and reads nothing from the environment. A plain line shows a
+# default. A line starting "#" with no space is an example for a key that is
+# unset by default. An unknown key is an error. Durations are Go duration
+# strings such as "90s", "20m" or "5h".
+# Settings that change while saddle runs (autopilot, automerge, pause) are
+# not here: they are rows in the settings table, changed by saddle's commands.
+
+[repo]
+base = "main"                          # the base branch
+#check = "make check"                  # run before a task's branch is pushed; unset = no check
+#attribution = "none"                  # "none" | "allowed"; unset = from the repo's rules (AGENTS.md, CLAUDE.md)
+#commit_convention = '^(feat|fix): .+' # a regex each commit subject must match; unset = from the repo's rules
+#title_convention = '^(feat|fix): .+'  # a regex each PR title must match; unset = from the repo's rules
+
+[limits]
+workers = 4                            # tasks working at once
+checks = 1                             # checks running at once across the machine
+
+[worktree]
+#setup = "npm ci"                      # a shell command run once in a fresh worktree
+#include = [".env"]                    # ignored files to copy from the main checkout
+
+[turn]
+idle_timeout = "20m"                   # a turn with no output for this long ends as timeout
+grace = "10s"                          # how long a CLI that reported its end has to exit
+
+[merge]
+#method = "squash"                     # "merge" | "squash" | "rebase"; unset = the repo's default
+fix_attempts = 2                       # fixes per PR before the task is blocked: gave_up
+#regenerate = { "go.sum" = "go mod tidy" } # path pattern = the command that rebuilds it instead of merging it
+
+[ci]
+#flaky = ["e2e"]                       # checks rerun once before a red one goes back to the task
+#required = ["test", "lint"]           # or "forge"; unset = the checks the forge requires, or all when it requires none
+
+[forge]
+cli = "gh"                             # "gh" | "none" (no forge: tasks come only from spawn)
+interval = "30s"                       # how often the forge is observed
+
+[tickets]
+label = "saddle:ready"                 # the label that approves a ticket
+
+[infinite]
+#approve = "owner"                     # tickets filed in infinite mode wait for the owner; unset = approved
+every = "15m"                          # the least time between two wakes to find more work
+
+[questions]
+escalate_after = "10m"                 # a worker's question the orchestrator has not answered is the owner's after this
+
+[notify]                               # the owner is told once of each question that is theirs and each blocked task
+#desktop = true                        # a desktop notification (notify-send, or osascript on macOS)
+#webhook = "https://hooks.example/x"   # a URL that is sent {"text": "..."}
+
+[budget]                               # all unset = no budget
+#share = 0.8                           # no new turn on a provider past this share of its budget
+#until = 2027-01-01T18:00:00Z          # no new turn after this time
+#tasks = 20                            # autopilot makes this many tasks each time it is turned on, no more
+
+[route]                                # difficulty = the provider:model list to route by, in order
+#hard = ["claude:opus", "codex:sol"]
+#standard = ["claude:sonnet", "grok", "codex:sol"]
+#mechanical = ["codex:luna", "grok", "claude:haiku"]
+
+[orchestrator]                         # unset = routed like a standard task, and it stays where its session is
+#provider = "claude"                   # tried first for each orchestrator turn; while it is out the next in [route] standard takes over from the digest
+#model = "sonnet"                      # that provider's model; unset = its CLI's default
+
+[providers.claude]                     # one table per provider; claude, codex and grok exist without one
+window = "5h"                          # the length of the provider's quota period
+#budget = 50.0                         # dollars of usage one quota period allows
+#capabilities = ["images"]             # what a ticket's Needs is matched against
+#args = ["--verbose"]                  # extra arguments for the CLI, last; claude's default is ["--strict-mcp-config"]
+verified = true                        # false = not yet proven to work here; grok is false until #1000
+
+[providers.claude.price]               # dollars per million tokens, for a CLI that reports no cost
+#in = 3.0
+#out = 15.0

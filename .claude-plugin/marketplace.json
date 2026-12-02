@@ -4,13 +4,13 @@
     "name": "Brandon Apol"
   },
   "metadata": {
-    "description": "Saddle: run a team of parallel Claude Code agents from one session."
+    "description": "Saddle: run a team of parallel coding agents on one repo, each in its own worktree with its own PR."
   },
   "plugins": [
     {
       "name": "saddle",
       "source": "./plugin",
-      "description": "Orchestrate saddle's parallel Claude Code agents from your own Claude Code session."
+      "description": "Make your Claude Code session the orchestrator of saddle in a repo that has run `saddle init`."
     }
   ]
 }

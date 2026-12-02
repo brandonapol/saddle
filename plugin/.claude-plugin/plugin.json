@@ -1,0 +1,11 @@
+{
+  "name": "saddle",
+  "description": "Make this Claude Code session the orchestrator of saddle in a repo that has run `saddle init`: plan the work, spawn tasks for workers, answer their questions, and wait for what needs you. Needs the saddle binary on PATH.",
+  "version": "0.2.0",
+  "author": {
+    "name": "Brandon Apol"
+  },
+  "homepage": "https://github.com/brandonapol/saddle",
+  "repository": "https://github.com/brandonapol/saddle",
+  "keywords": ["agents", "parallel", "orchestration", "worktrees"]
+}
