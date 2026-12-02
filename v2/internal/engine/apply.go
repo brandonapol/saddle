@@ -50,6 +50,7 @@ var appliers = map[core.Do]applier{
 	core.DoUpdateBranch:     {(*Engine).askForge, time.Minute},
 	core.DoRetryFix:         {(*Engine).retryFix, time.Minute},
 	core.DoUnlabel:          {(*Engine).retryFix, time.Minute},
+	core.DoCleanUp:          {(*Engine).cleanUp, 5 * time.Minute},
 	core.DoFireLoop:         {(*Engine).fireLoop, time.Minute},
 	doObserveForge:          {(*Engine).observeForge, time.Minute},
 	core.DoAutopilot:        {(*Engine).autopilot, time.Minute},

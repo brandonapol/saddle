@@ -28,20 +28,16 @@ const quotaReset = 90 * time.Second
 // cap). The PR, by hand: handmerge, handclose, handpush. Scheduling:
 // conflict (it and the next ticket write one file neither declares),
 // overlap (the same Touches as the ticket before), after (After the ticket
-// before), kill (the owner kills it while it works).
+// before), kill (the owner kills it while it works, and autopilot makes its
+// ticket a new task), killpr (the owner kills it once its PR is open, then
+// retries it: the PR is closed and opened again).
 var deck = []string{"none", "crash", "red", "overlap", "hang", "handmerge", "none", "quota", "conflict",
 	"unfinished", "flaky", "after", "auth", "handpush", "none", "wrapkill", "ask", "redx3", "dirty", "handclose",
-	"norules", "twobad", "breaks", "nochange", "none", "background", "kill"}
+	"norules", "twobad", "breaks", "nochange", "none", "background", "kill", "killpr"}
 
 // skipped are the faults left out of every run, each with the bug that
 // keeps it out. An entry goes when its bug is fixed.
-var skipped = map[string]string{
-	"nochange":  closedKeepsWorktree,
-	"handclose": closedKeepsWorktree,
-	"kill":      closedKeepsWorktree + "; and a killed task's turn is not stopped nor its PR closed",
-}
-
-const closedKeepsWorktree = "a task that ends closed keeps its worktree and local branch: nothing applies remove_worktree for it"
+var skipped = map[string]string{}
 
 // ticket is one approved ticket and what goes wrong on its way to main.
 type ticket struct {
@@ -82,6 +78,11 @@ type scenario struct {
 	RateLow  []window `json:"rate_low"` // the forge's rate limit is nearly spent
 	BaseRed  []window `json:"base_red"` // main's own checks are red
 	Busy     []int    `json:"busy"`     // rounds that begin with the database held by another writer
+	// Locks: the engine dies as if killed outright at these publishes,
+	// counted over the run, once the branch is checked: the git it had
+	// running leaves index.lock in the worktree. Each time the forge goes
+	// down, too, the engine is restarted, so the new one starts without it.
+	Locks []int `json:"locks"`
 }
 
 func (sc scenario) ticket(n int64) (ticket, bool) {
@@ -149,6 +150,10 @@ func generate(seed int64, tickets int) scenario {
 	sc.Down, sc.RateLow, sc.BaseRed = windows(n, 3), windows(n, 8), windows(n, 4)
 	for range n {
 		sc.Busy = append(sc.Busy, 1+r.Intn(rounds))
+	}
+	for at := 0; len(sc.Locks) < n; {
+		at += 2 + r.Intn(max(tickets/2, 2))
+		sc.Locks = append(sc.Locks, at)
 	}
 	return sc
 }

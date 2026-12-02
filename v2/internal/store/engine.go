@@ -30,6 +30,9 @@ const (
 	// ConfigError is why config.toml did not load when the engine last read
 	// it, so the last good one is still in use; empty when it loaded.
 	ConfigError = "config_error"
+	// RulesCached is why the repo's rules in use are the cached ones: the
+	// forge's error when the engine last asked it; empty when it answered.
+	RulesCached = "rules_cached"
 	// Connected is until when, in Unix milliseconds, the owner's own session counts as
 	// active: each tool it calls moves it on, and no orchestrator turn starts before it.
 	Connected = "connected"

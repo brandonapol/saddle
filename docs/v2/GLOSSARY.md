@@ -140,7 +140,12 @@ One meaning per word. This is the v2 vocabulary ([ARCHITECTURE.md](ARCHITECTURE.
 - **held**: the owner or orchestrator said not to start a task, or not to
   merge its PR, until **released**.
 - **retry**: a failed action waiting to run again with backoff. Also the
-  command that sends a blocked or closed task back to work.
+  command that sends a blocked or closed task back to work: a closed task
+  gets its worktree again from its branch on origin, and its PR is
+  reopened when it publishes.
+- **clean up**: what the engine does for a task that ended: stop its turn,
+  and for a closed one remove the worktree and local branch and close a
+  killed task's PR.
 
 ## Modes
 
@@ -239,7 +244,8 @@ inside it. The binary is `saddle2` until the cutover (#986).
   stops its running turn to deliver it.
 - **`saddle answer`**: answer an open question by its id.
 - **`saddle kill`**: stop a task for good: its turn is stopped, its
-  worktree and local branch removed, its PR closed.
+  worktree and local branch removed, its PR closed with a comment. There
+  is no `--clean`: nothing is left to clean. `saddle retry` undoes it.
 - **`saddle retry`**, **`saddle hold`**, **`saddle release`**: see retry
   and held, above.
 - **`saddle mode`**: turn a mode on or off, or set a budget.

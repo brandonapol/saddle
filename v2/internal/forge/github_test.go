@@ -330,6 +330,8 @@ func TestArgumentsMatchTheTranscript(t *testing.T) {
 	_, err = g.CreatePR(ctx, NewPR{Head: "saddle/t14", Base: "main", Title: "v2: example", Body: "## Summary\n\nCloses #966", Draft: true})
 	step("CreatePR", err)
 	step("EditPR", g.EditPR(ctx, 1001, "new title", "new body"))
+	step("ClosePR", g.ClosePR(ctx, 1001))
+	step("ReopenPR", g.ReopenPR(ctx, 1001))
 	step("EnableAutoMerge", g.EnableAutoMerge(ctx, 1001, "c6b7259f", Squash))
 	step("Merge", g.Merge(ctx, 1001, "c6b7259f", Squash))
 	step("DisableAutoMerge", g.DisableAutoMerge(ctx, 1001))

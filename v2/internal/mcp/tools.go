@@ -233,6 +233,9 @@ func status(x *store.Tx, q *call) (r Result, err error) {
 	if v := q.snap.Settings[store.ConfigError].Value; v != "" {
 		r.Rows = append(r.Rows, "config.toml did not load, so the last good one is in use: "+v)
 	}
+	if v := q.snap.Settings[store.RulesCached].Value; v != "" {
+		r.Rows = append(r.Rows, "the repo's rules are the cached ones, because the forge did not answer: "+v)
+	}
 	for _, m := range Modes {
 		if v, ok := q.snap.Settings[m]; ok {
 			r.Rows = append(r.Rows, "mode "+m+" "+v.Value)

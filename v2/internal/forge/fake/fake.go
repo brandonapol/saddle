@@ -438,6 +438,22 @@ func (f *Forge) Issue(_ context.Context, n int64) (forge.Issue, error) {
 	}, n)
 }
 
+func (f *Forge) ClosePR(_ context.Context, n int64) error {
+	return f.change("ClosePR", n, func(pr *forge.PR) error { pr.State, pr.AutoMerge, pr.InQueue = forge.Closed, false, false; return nil })
+}
+
+// ReopenPR refuses a PR that is not closed: a merged one stays merged.
+func (f *Forge) ReopenPR(_ context.Context, n int64) error {
+	return f.act("ReopenPR", func() error {
+		pr := f.prs[n]
+		if pr == nil || pr.State != forge.Closed {
+			return fmt.Errorf("no closed PR #%d", n)
+		}
+		pr.State = forge.Open
+		return nil
+	}, n)
+}
+
 func (f *Forge) CloseIssue(_ context.Context, n int64) error {
 	return f.act("CloseIssue", func() error {
 		if f.issues[n] == nil {

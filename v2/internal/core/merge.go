@@ -74,7 +74,7 @@ func (o Observation) prActions() map[int64]Action {
 	for _, t := range o.Tasks {
 		if p, ok := open[t.PR]; ok {
 			pairs = append(pairs, pair{t, p})
-		} else if t.PR != 0 {
+		} else if t.PR != 0 && (t.State == PROpen || !t.PRClosed) {
 			out[t.ID] = Action{Do: DoObservePR, Task: t.ID, Inputs: fmt.Sprint(t.PR)}
 		}
 	}

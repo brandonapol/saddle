@@ -46,8 +46,8 @@ func TestSoak(t *testing.T) {
 				ends = append(ends, fmt.Sprintf("%d %s", n, final))
 			}
 			slices.Sort(ends)
-			t.Logf("seed %d: %d tickets in mode %s ended %s; %d rounds, %d turns, %d merges, the engine killed %d times\nevents %v\nforge calls %v%s",
-				seed, tickets, h.sc.Mode, strings.Join(ends, ", "), st.rounds, st.turns, st.merges, st.kills, st.events, st.calls, st.trails)
+			t.Logf("seed %d: %d tickets in mode %s ended %s; %d rounds, %d turns, %d merges, the engine killed %d times and %d more with an index.lock left\nevents %v\nforge calls %v%s",
+				seed, tickets, h.sc.Mode, strings.Join(ends, ", "), st.rounds, st.turns, st.merges, st.kills, st.locks, st.events, st.calls, st.trails)
 		})
 	}
 }

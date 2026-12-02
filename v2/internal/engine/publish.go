@@ -149,6 +149,16 @@ func (e *Engine) openPR(ctx context.Context, t store.Task, f store.Finish, base 
 			return pr.Number, e.o.Forge.EditPR(ctx, pr.Number, f.PRTitle, f.PRBody)
 		}
 	}
+	// A task that was closed and retried has its PR closed, and knows: it is
+	// opened again. One closed or merged since is the next forge read's to say.
+	if snap, err := e.s.Snapshot(ctx, 0); err != nil {
+		return 0, err
+	} else if t.PR != 0 && prClosed(snap, t.ID) {
+		if err := e.o.Forge.ReopenPR(ctx, t.PR); err != nil {
+			return 0, err
+		}
+		return t.PR, e.o.Forge.EditPR(ctx, t.PR, f.PRTitle, f.PRBody)
+	}
 	if t.PR != 0 {
 		return 0, fmt.Errorf("PR #%d of %s is no longer open and a task never gets a second PR: the forge says whether it was merged or closed", t.PR, t.Name())
 	}
@@ -230,18 +240,38 @@ func (e *Engine) check(ctx context.Context, dir, tree string) (red string, err e
 }
 
 // rules reads the repo's rules: again from the forge the first time this
-// engine asks, from the settings cache after that.
+// engine asks, from the settings cache after that. While the forge does not
+// answer, the cache serves: the rules_cached setting says why, and each call
+// asks the forge again until it has answered once.
 func (e *Engine) rules(ctx context.Context) (rules.Rules, error) {
 	c := e.cfg()
 	e.mu.Lock()
 	reload := !e.rulesRead
 	e.mu.Unlock()
-	rs, err := rules.Current(ctx, e.s, e.repo().Dir, e.o.Forge, rules.Config{Attribution: c.Repo.Attribution,
-		CommitConvention: c.Repo.CommitConvention, TitleConvention: c.Repo.TitleConvention, MergeMethod: forge.Method(c.Merge.Method)}, reload)
+	current := func(reload bool) (rules.Rules, error) {
+		return rules.Current(ctx, e.s, e.repo().Dir, e.o.Forge, rules.Config{Attribution: c.Repo.Attribution,
+			CommitConvention: c.Repo.CommitConvention, TitleConvention: c.Repo.TitleConvention, MergeMethod: forge.Method(c.Merge.Method)}, reload)
+	}
+	rs, err := current(reload)
+	if !reload {
+		return rs, err
+	}
+	why := ""
+	if cached, cerr := current(false); err != nil && cerr == nil {
+		rs, why, err = cached, err.Error(), nil
+	}
 	e.mu.Lock()
-	e.rulesRead = e.rulesRead || err == nil
+	e.rulesRead = e.rulesRead || (err == nil && why == "")
 	e.mu.Unlock()
-	return rs, err
+	if err != nil {
+		return rs, err
+	}
+	return rs, e.s.Tx(ctx, func(x *store.Tx) error {
+		if v, _, err := x.Setting(store.RulesCached); err != nil || v.Value == why {
+			return err
+		}
+		return x.Set(store.RulesCached, why, "engine")
+	})
 }
 
 // sendRules puts the rules section of a worker's brief in its inbox: the

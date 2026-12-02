@@ -22,6 +22,7 @@ type Snapshot struct {
 	At        int64        // when it was read, Unix milliseconds
 	Live      []Task       // not merged or closed, oldest first
 	Ended     []Task       // merged or closed, most recent first
+	Closed    []Task       // closed and still with a worktree: not cleaned up yet, oldest first
 	Questions []Question   // unanswered, oldest first
 	PRs       []PR         // the live tasks' PRs, as the forge last described them
 	Turns     []Turns      // the live tasks' attempts, counted
@@ -48,6 +49,7 @@ type Snapshot struct {
 var snapshotQueries = map[string]string{
 	"live":      "SELECT " + taskCols + " FROM tasks WHERE state NOT IN ('merged','closed') ORDER BY id LIMIT ?",
 	"ended":     "SELECT " + taskCols + " FROM tasks WHERE state IN ('merged','closed') ORDER BY since DESC LIMIT ?",
+	"cleanup":   "SELECT " + taskCols + " FROM tasks WHERE state = 'closed' AND worktree <> '' ORDER BY id LIMIT ?",
 	"questions": "SELECT id, task, body, options, asked, triage FROM questions WHERE answer IS NULL ORDER BY id LIMIT ?",
 	"events":    "SELECT id, ts, task, kind, data FROM events WHERE id > ? ORDER BY id LIMIT ?",
 	"oldest":    "SELECT COALESCE(MIN(id), 0), COALESCE(MAX(id), 0) FROM events",
@@ -81,6 +83,12 @@ func (s *Store) Snapshot(ctx context.Context, since int64) (Snapshot, error) {
 		return snap, err
 	}
 	if snap.Ended, err = scanTasks(rows); err != nil {
+		return snap, err
+	}
+	if rows, err = tx.QueryContext(ctx, snapshotQueries["cleanup"], MaxOpen); err != nil {
+		return snap, err
+	}
+	if snap.Closed, err = scanTasks(rows); err != nil {
 		return snap, err
 	}
 
