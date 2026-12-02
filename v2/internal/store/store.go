@@ -31,6 +31,11 @@ var ErrNewer = errors.New("state.db was created by a newer saddle; upgrade this 
 // Open opens, creating or migrating if needed, the database in dir (the
 // state directory, usually <repo>/.saddle2).
 func Open(dir string) (*Store, error) {
+	if what, err := Foreign(dir); err != nil {
+		return nil, err
+	} else if what != "" {
+		return nil, fmt.Errorf("%s holds %s: `saddle2 init` moves it aside to %s.v1", dir, what, dir)
+	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
@@ -86,9 +91,14 @@ func (s *Store) nowMS() int64 { return s.Now().UnixMilli() }
 // migrate brings the schema up to date. An existing database is copied
 // beside itself before any migration runs.
 func (s *Store) migrate() error {
-	var have int
-	if err := s.w.QueryRow("PRAGMA user_version").Scan(&have); err != nil {
+	var have, id int
+	if err := s.w.QueryRow("SELECT user_version, (SELECT * FROM pragma_application_id) FROM pragma_user_version").Scan(&have, &id); err != nil {
 		return err
+	}
+	if id != appID { // mark the database as this version's: see Foreign
+		if _, err := s.w.Exec(fmt.Sprintf("PRAGMA application_id = %d", appID)); err != nil {
+			return err
+		}
 	}
 	if have > len(migrations) {
 		return fmt.Errorf("%w (schema %d, this binary knows %d)", ErrNewer, have, len(migrations))

@@ -2,7 +2,9 @@ package store
 
 import (
 	"bytes"
+	"database/sql"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 )
@@ -24,6 +26,11 @@ func Init(dir, config string) error {
 	if err != nil && !errors.Is(err, os.ErrExist) {
 		return err
 	}
+	return exclude(dir)
+}
+
+// exclude adds dir to .git/info/exclude of the checkout it is at the top of.
+func exclude(dir string) error {
 	info := filepath.Join(filepath.Dir(dir), ".git", "info")
 	if fi, err := os.Stat(filepath.Dir(info)); err != nil || !fi.IsDir() {
 		return nil
@@ -45,4 +52,56 @@ func Init(dir, config string) error {
 	}
 	_, err = x.WriteString(line)
 	return errors.Join(err, x.Close())
+}
+
+// appID is PRAGMA application_id in a database this version made ("SDL2").
+// v1 never set one, so its state.db reads 0.
+const appID = 0x53444C32
+
+// Foreign says what dir's state.db is when this version did not make it:
+// v1's. It is "" when there is none or it is this version's: it carries
+// appID, or it is empty, or it was made before appID and has the attempts
+// table, which v1 never had. It only reads.
+func Foreign(dir string) (string, error) {
+	path := filepath.Join(dir, DBFile)
+	if _, err := os.Stat(path); err != nil {
+		return "", nil
+	}
+	r, err := sql.Open("sqlite", dsn(path, true))
+	if err != nil {
+		return "", err
+	}
+	defer r.Close()
+	var id, version, tables, ours int
+	err = r.QueryRow(`SELECT (SELECT * FROM pragma_application_id), (SELECT * FROM pragma_user_version),
+		count(*), count(*) FILTER (WHERE name = 'attempts') FROM sqlite_master`).Scan(&id, &version, &tables, &ours)
+	if err != nil {
+		return "", fmt.Errorf("read %s: %w", path, err)
+	}
+	if id == appID || tables == 0 || ours > 0 {
+		return "", nil
+	}
+	return fmt.Sprintf("v1's state.db (schema %d), not this version's", version), nil
+}
+
+// SetAside moves v1's state directory dir, whole, to dir.v1, for `init`, and
+// says what it did, a line each. A dir that is not v1's is left alone. It
+// deletes nothing, and stops when dir.v1 is already there.
+func SetAside(dir string) ([]string, error) {
+	what, err := Foreign(dir)
+	if what == "" || err != nil {
+		return nil, err
+	}
+	aside := dir + ".v1"
+	if _, err := os.Lstat(aside); err == nil {
+		return nil, fmt.Errorf("%s holds %s, and %s is already there: move one of them out of the way, then run init again", dir, what, aside)
+	}
+	if err := os.Rename(dir, aside); err != nil {
+		return nil, err
+	}
+	did := []string{fmt.Sprintf("moved %s to %s: it holds %s, and is kept whole", dir, aside, what)}
+	if kept, _ := os.ReadDir(filepath.Join(aside, "worktrees")); len(kept) > 0 {
+		did = append(did, fmt.Sprintf("left alone: v1's %d worktrees moved with it; `git worktree prune` forgets them, `git worktree repair %s/worktrees/*` keeps them", len(kept), aside))
+	}
+	return did, exclude(aside)
 }

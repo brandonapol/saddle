@@ -36,6 +36,10 @@ type DoctorFacts struct {
 	FreeMB      int64  // room for worktrees
 	Jev         string // where Jev's key comes from, "file" or "env"; "" is none
 
+	V1Hooks  []string // the git hooks v1 left, by path
+	V1State  string   // v1's state directory, when it is still there
+	V1Branch bool     // v1's saddle/integration is still a branch here
+
 	Base, BaseErr, PushErr  string // the base branch; why origin lacks it; why origin refuses a push
 	Providers               []ProviderFacts
 	Forge                   bool     // false: [forge] cli = "none", and nothing below is read
@@ -75,8 +79,20 @@ func LocalChecks(f DoctorFacts) []Check {
 		disk.Status = "fail"
 	}
 	jev := verdict("Jev", "on ("+f.Jev+")", f.Jev == "", "ok", "off: `saddle2 auth jev` stores a key, and without one a question takes its usual route", "")
-	return []Check{git, verdict("checkout", "the main checkout is clean", f.Dirty > 0, "warn",
+	out := []Check{git, verdict("checkout", "the main checkout is clean", f.Dirty > 0, "warn",
 		fmt.Sprintf("%d tracked files have uncommitted changes in the main checkout", f.Dirty), "commit or stash them: tasks are cut from origin/"+f.Base+" and will not have them"), check, disk, jev}
+	// What v1 left is reported only when it is there.
+	if len(f.V1Hooks) > 0 {
+		out = append(out, Check{Name: "v1 hooks", Status: "fail", Detail: "v1's git hooks are still installed and call commands this version does not have: " + strings.Join(f.V1Hooks, ", "),
+			Fix: "`saddle2 init` removes them, and puts back the repo's own hooks that v1 kept"})
+	}
+	if f.V1State != "" {
+		out = append(out, Check{Name: "v1 state", Status: "warn", Detail: f.V1State + " is v1's state directory", Fix: "`saddle2 init` moves it aside, whole, to " + f.V1State + ".v1"})
+	}
+	if f.V1Branch {
+		out = append(out, Check{Name: "v1 branch", Status: "warn", Detail: "v1's branch saddle/integration is still here, and this version does not use it", Fix: "`git branch -D saddle/integration` deletes it"})
+	}
+	return out
 }
 
 // NetworkChecks are the checks that ask origin, the forge or a provider's
