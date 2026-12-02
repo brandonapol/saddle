@@ -80,6 +80,10 @@ func gather(ctx context.Context, snap store.Snapshot, dir string, cfg config.Con
 	f := core.DoctorFacts{Git: g.Version, GitErr: said(g.Err), Dirty: g.Dirty, Check: cfg.Repo.Check, Base: cfg.Repo.Base, BaseErr: said(g.Base),
 		PushErr: said(g.Push), Signing: g.Signing, Forge: cfg.Forge.CLI != "none", Automerge: snap.Settings["automerge"].Value == "on"}
 	_, f.Jev = triage.Key()
+	f.V1Hooks, f.V1Branch, f.V1State = g.V1Hooks, g.V1Branch, filepath.Join(repo, store.V1StateDir)
+	if what, _ := store.Foreign(f.V1State); what == "" {
+		f.V1State = ""
+	}
 	if word := strings.Fields(cfg.Repo.Check); len(word) > 0 {
 		found := exec.CommandContext(ctx, "sh", "-c", `command -v -- "$1"`, "sh", word[0])
 		found.Dir = repo

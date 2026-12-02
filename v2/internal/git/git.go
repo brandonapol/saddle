@@ -485,10 +485,12 @@ func (r Repo) Remove(ctx context.Context, w Worktree) error {
 // Preflight is what doctor reads from git. Reading it changes neither the
 // repo nor the remote: the push is a dry run that runs no hook.
 type Preflight struct {
-	Version         string // what `git version` printed
-	Dirty           int    // tracked files with uncommitted changes in the main checkout
-	Signing         bool   // commit.gpgsign is on
-	Err, Base, Push error  // git cannot be run; origin lacks the base branch; origin would refuse a push
+	Version         string   // what `git version` printed
+	Dirty           int      // tracked files with uncommitted changes in the main checkout
+	Signing         bool     // commit.gpgsign is on
+	Err, Base, Push error    // git cannot be run; origin lacks the base branch; origin would refuse a push
+	V1Hooks         []string // the hooks v1 left
+	V1Branch        bool     // v1's saddle/integration is still a branch here
 }
 
 // Preflight reads it. Without network it asks origin nothing.
@@ -498,6 +500,8 @@ func (r Repo) Preflight(ctx context.Context, network bool) (p Preflight) {
 	}
 	changed, _ := lines(git(ctx, r.Dir, "status", "--porcelain", "--untracked-files=no"))
 	sign, _ := git(ctx, r.Dir, "config", "--type=bool", "--get", "commit.gpgsign")
+	_, none := git(ctx, r.Dir, "rev-parse", "--verify", "--quiet", "refs/heads/saddle/integration")
+	p.V1Hooks, p.V1Branch = r.V1Hooks(ctx), none == nil
 	if p.Dirty, p.Signing = len(changed), sign == "true"; !network {
 		return p
 	}
@@ -506,4 +510,51 @@ func (r Repo) Preflight(ctx context.Context, network bool) (p Preflight) {
 	_, p.Base = git(ctx, r.Dir, "ls-remote", "--exit-code", "origin", "refs/heads/"+r.base())
 	_, p.Push = git(ctx, r.Dir, "push", "--dry-run", "--no-verify", "origin", "HEAD:refs/heads/saddle/doctor")
 	return p
+}
+
+// v1Own is where v1 kept the repo's own hook, beside the one it wrote.
+const v1Own = ".pre-saddle"
+
+// v1Hook reports whether v1 wrote the hook at path: its second line is v1's
+// marker. The name is never the test.
+func v1Hook(path string) bool {
+	text, _ := os.ReadFile(path)
+	return strings.HasPrefix(string(text), "#!/bin/sh\n# saddle refguard:")
+}
+
+// V1Hooks lists, by path, the git hooks v1 wrote in the checkout. They call
+// v1's commands on every commit, push and ref update. A directory that is
+// not the top of a checkout has none.
+func (r Repo) V1Hooks(ctx context.Context) (paths []string) {
+	if _, err := os.Stat(filepath.Join(r.Dir, ".git")); err != nil {
+		return nil
+	}
+	dir, _ := git(ctx, r.Dir, "rev-parse", "--path-format=absolute", "--git-path", "hooks")
+	all, _ := os.ReadDir(dir)
+	for _, f := range all {
+		if path := filepath.Join(dir, f.Name()); !strings.HasSuffix(path, v1Own) && v1Hook(path) {
+			paths = append(paths, path)
+		}
+	}
+	return paths
+}
+
+// RemoveV1Hooks removes each of them, for `init`, and puts back the repo's
+// own hook where v1 kept one. It says what it did, a line each.
+func (r Repo) RemoveV1Hooks(ctx context.Context) (did []string, err error) {
+	for _, path := range r.V1Hooks(ctx) {
+		if err := os.Remove(path); err != nil {
+			return did, err
+		}
+		did = append(did, "removed "+path+": v1's hook")
+		if own := path + v1Own; v1Hook(own) {
+			err = os.Remove(own) // v1 kept a hook of its own there (#691)
+		} else if err = os.Rename(own, path); err == nil {
+			did = append(did, "restored "+path+" from "+own+": the repo's own hook")
+		}
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return did, err
+		}
+	}
+	return did, nil
 }

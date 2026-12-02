@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"text/tabwriter"
 	"time"
 
 	"github.com/brandonapol/saddle/v2/internal/config"
 	"github.com/brandonapol/saddle/v2/internal/core"
+	"github.com/brandonapol/saddle/v2/internal/git"
 	"github.com/brandonapol/saddle/v2/internal/store"
 	"github.com/brandonapol/saddle/v2/internal/triage"
 )
@@ -25,6 +27,19 @@ func runInit(e *Env) error {
 		return err
 	}
 	dir, err := e.State()
+	if err != nil {
+		return err
+	}
+	// What v1 left goes first: its state directory aside, its hooks away.
+	repo := filepath.Dir(dir)
+	did, err := store.SetAside(filepath.Join(repo, store.V1StateDir))
+	if err != nil {
+		return err
+	}
+	hooks, err := git.Repo{Dir: repo}.RemoveV1Hooks(context.Background())
+	for _, line := range append(did, hooks...) {
+		fmt.Fprintln(e.Stdout, line)
+	}
 	if err != nil {
 		return err
 	}

@@ -220,6 +220,14 @@ inside it. The binary is `saddle2` until the cutover (#986).
 
 - **`saddle init`**: create the state directory with a commented
   `config.toml`, and add it to `.git/info/exclude`. It installs no hooks.
+  In a checkout v1 set up it first moves v1's state directory aside, whole,
+  to `<name>.v1/` (it stops if that is taken), removes the git hooks v1
+  wrote, and puts back each hook of the repo's that v1 kept at
+  `<hook>.pre-saddle`, printing a line for each. A state directory is v1's
+  when its `state.db` is not this version's: v2's carries
+  `PRAGMA application_id` 0x53444C32. A hook is v1's when its second line
+  starts `# saddle refguard:`. Every other command refuses on v1's state
+  directory, in one line that names `init`.
 - **`saddle up`**: show the TUI.
 - **`saddle down`**: stop the engine, and with `--turns` the running turns.
   The next command that changes something starts the engine again.

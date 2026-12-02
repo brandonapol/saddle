@@ -974,7 +974,11 @@ v2/                      module github.com/brandonapol/saddle/v2
 v2 lives beside v1 in `v2/` with its own `go.mod` until it can run saddle's
 own development. Its binary is `saddle2` and its state is `.saddle2/` until
 then, so v1 can build it. At cutover the binary and directory are renamed
-and v1's tree is deleted.
+and v1's tree is deleted. A checkout v1 set up is handled by `init` and
+`doctor`, not by an import: `init` moves v1's state directory aside and
+removes its git hooks, `doctor` reports what is left (the hooks, the
+directory, the branch `saddle/integration`), and v2 never opens v1's
+database. Its branches and worktrees are reported and left alone.
 
 ## Ideas taken from elsewhere
 
