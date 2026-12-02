@@ -1,141 +1,162 @@
 package cli
 
 import (
-	"errors"
+	"context"
+	"encoding/json"
 	"fmt"
-	"io"
-	"os"
+	"maps"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
+	"syscall"
+	"time"
 
-	"github.com/brandonapol/saddle/internal/app"
-	"github.com/brandonapol/saddle/internal/doctor"
-	"github.com/brandonapol/saddle/internal/gitx"
-	"github.com/brandonapol/saddle/internal/runq"
-	"github.com/spf13/cobra"
+	"github.com/brandonapol/saddle/internal/config"
+	"github.com/brandonapol/saddle/internal/core"
+	"github.com/brandonapol/saddle/internal/driver"
+	_ "github.com/brandonapol/saddle/internal/driver/claude" // the drivers register themselves
+	_ "github.com/brandonapol/saddle/internal/driver/codex"
+	_ "github.com/brandonapol/saddle/internal/driver/grok"
+	"github.com/brandonapol/saddle/internal/forge"
+	"github.com/brandonapol/saddle/internal/git"
+	"github.com/brandonapol/saddle/internal/store"
+	"github.com/brandonapol/saddle/internal/triage"
 )
 
-func doctorCmd() *cobra.Command {
-	var asJSON, fix, trusted, predict bool
-	cmd := &cobra.Command{
-		Use:   "doctor",
-		Short: "Check the repo, gh or glab, tools and hooks saddle needs, with a fix for each problem",
-		Long: `Runs saddle's preflight checks: git remote and default branch, the git
-provider and its CLI (gh, or glab for GitLab; [forge] in config overrides the
-detection) with its login and scopes, repo merge settings, branch protection,
-test.cmd, tmux, claude and which agent CLIs can run, the ref guard hooks, .saddle/ being ignored, state.db, stale worktrees, and the
-skills and slash commands the orchestrator sees (from a short claude session
-that makes no model call).
-
-Each check is ok, warn or fail, and the output groups what isn't ok: what
-saddle fixed, what --fix can fix locally (it runs saddle init, keeping
-config.toml), what you need to do, and what is optional. Exits non-zero when
-any check fails; warnings alone exit zero.
-
---predict runs cheap probes for what is likely to stop an unattended run
-instead (branch protection vs auto-merge, gh token scopes, disk, load,
-Claude Code drift, required history scanners), weighted by this repo's
-escalations, and prints at most 7 ranked risks, each with a fix. saddle up
-runs it too and shows what it finds as one card. See docs/FAILURE-MODES.md.`,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			// Doctor must work before saddle init, so it doesn't open the app
-			// (which would create .saddle/).
-			root := os.Getenv("SADDLE_ROOT")
-			if root == "" {
-				wd, err := os.Getwd()
-				if err != nil {
-					return err
-				}
-				if root, err = gitx.Root(wd); err != nil {
-					return fmt.Errorf("not in a git repo: %w", err)
-				}
-			}
-			if predict {
-				return runPredict(cmd.OutOrStdout(), root, asJSON)
-			}
-			env := doctor.WithSkillsProbe(root)
-			var rs []doctor.Result
-			if fix {
-				// --fix writes hooks and config, so it asks for trust first (#215).
-				if err := gateTrust(cmd.OutOrStdout(), cmd.InOrStdin(), trusted); err != nil {
-					return err
-				}
-				var err error
-				rs, err = doctor.Fix(env, func() error {
-					a, err := open()
-					if err != nil {
-						return err
-					}
-					defer a.Close()
-					return doctorFixInit(a)
-				})
-				if err != nil {
-					return err
-				}
-			} else {
-				rs = doctor.Run(env)
-			}
-			rs = append(rs, shimCheck(filepath.Join(root, ".saddle", "shims"), os.Getenv), versionCheck(root, buildInfo()), runE2ELeakCheck())
-			if _, err := os.Stat(filepath.Join(root, ".saddle", "state.db")); err == nil {
-				if a, err := open(); err == nil {
-					rs = append(rs, runOrphanTaskCheck(a))
-					a.Close()
-				}
-			}
-			return reportDoctor(cmd.OutOrStdout(), rs, asJSON)
-		},
-	}
-	cmd.Flags().BoolVar(&asJSON, "json", false, "print JSON")
-	cmd.Flags().BoolVar(&fix, "fix", false, "apply every local fix saddle can make safely (runs saddle init; keeps config.toml)")
-	cmd.Flags().BoolVar(&predict, "predict", false, "predict what is likely to stop an unattended run, ranked, each with a fix")
-	cmd.Flags().BoolVar(&trusted, "trust", false, "with --fix, trust this repo without asking (remembered; see saddle trust)")
-	return cmd
-}
-
-// doctorFixInit is saddle init for doctor --fix: .saddle/ and the hooks,
-// then the default harness when claude can't run but another agent CLI can.
-func doctorFixInit(a *app.App) error {
-	if err := a.Init(); err != nil {
-		return err
-	}
-	if err := initSetup(io.Discard, a.Root); err != nil {
-		return err
-	}
-	a.EnsureLabels(io.Discard)
-	return nil
-}
-
-// reportDoctor prints the results and returns an error when a check failed,
-// so the command exits non-zero.
-func reportDoctor(out io.Writer, rs []doctor.Result, asJSON bool) error {
-	if asJSON {
-		if err := doctor.WriteJSON(out, rs); err != nil {
+func init() {
+	register(Command{Name: "doctor", Args: "[--json]", Help: "print the preflight: what is not set up to work, each with its fix", Example: "saddle doctor", Run: func(e *Env) error {
+		asJSON := e.Flags.Bool("json", false, "print JSON")
+		if _, err := e.Parse(0, 0); err != nil {
 			return err
 		}
-	} else {
-		doctor.WriteTable(out, rs)
-	}
-	if doctor.Failed(rs) {
-		return errors.New("saddle doctor found failing checks")
-	}
-	return nil
+		s, dir, err := e.Open()
+		if err != nil {
+			return err
+		}
+		defer s.Close()
+		cfg, err := config.Load(dir)
+		if err != nil {
+			return err
+		}
+		checks, err := preflight(context.Background(), s, dir, cfg)
+		if err != nil {
+			return err
+		}
+		if *asJSON {
+			err = json.NewEncoder(e.Stdout).Encode(checks)
+		}
+		for _, c := range checks {
+			if c.Status == "fail" && err == nil {
+				err = errSaid // exit 1; the line below says why
+			}
+			if c.Fix != "" {
+				c.Detail += "\n" + strings.Repeat(" ", 23) + "fix: " + c.Fix
+			}
+			if !*asJSON {
+				fmt.Fprintf(e.Stdout, "%-4s  %-15s  %s\n", c.Status, c.Name, c.Detail)
+			}
+		}
+		return err
+	}})
 }
 
-// shimCheck (#240) checks the heavy-run shims agents get on PATH: each finds
-// its real tool, and none is shadowed. Inside an agent pane (SADDLE_TASK
-// set) it checks the pane's own PATH; elsewhere the PATH a pane would get.
-func shimCheck(dir string, getenv func(string) string) doctor.Result {
-	const name = "runq shims"
-	if _, err := os.Stat(filepath.Join(dir, runq.ShimMarker)); err != nil {
-		return doctor.Result{Name: name, Status: doctor.OK, Detail: "none yet; saddle writes them when it spawns an agent"}
+// askForge runs the forge's CLI for doctor's two reads. Tests replace it.
+var askForge forge.Runner = forge.ExecGH
+
+// said is an error as one line, "" for none.
+func said(err error) string {
+	if err == nil {
+		return ""
 	}
-	path := getenv("PATH")
-	if getenv("SADDLE_TASK") == "" {
-		path = dir + string(os.PathListSeparator) + path
+	return strings.Join(strings.Fields(err.Error()), " ")
+}
+
+// gather reads what the preflight decides from, changing nothing. Without
+// network it reads only what LocalChecks does: nothing off the machine.
+func gather(ctx context.Context, snap store.Snapshot, dir string, cfg config.Config, network bool) core.DoctorFacts {
+	repo := filepath.Dir(dir)
+	g := git.Repo{Dir: repo, Base: cfg.Repo.Base}.Preflight(ctx, network)
+	f := core.DoctorFacts{Git: g.Version, GitErr: said(g.Err), Dirty: g.Dirty, Check: cfg.Repo.Check, Base: cfg.Repo.Base, BaseErr: said(g.Base),
+		PushErr: said(g.Push), Signing: g.Signing, Forge: cfg.Forge.CLI != "none", Automerge: snap.Settings["automerge"].Value == "on"}
+	_, f.Jev = triage.Key()
+	f.V1Hooks, f.V1Branch, f.V1State = g.V1Hooks, g.V1Branch, filepath.Join(repo, store.V1StateDir)
+	if what, _ := store.Foreign(f.V1State); what == "" {
+		f.V1State = ""
 	}
-	if ps := runq.CheckShims(dir, path); len(ps) > 0 {
-		return doctor.Result{Name: name, Status: doctor.Warn, Detail: strings.Join(ps, "; "),
-			Fix: "agents' panes need " + dir + " first on PATH; respawn the agent, or set SADDLE_RUNQ=off to skip the queue"}
+	if word := strings.Fields(cfg.Repo.Check); len(word) > 0 {
+		found := exec.CommandContext(ctx, "sh", "-c", `command -v -- "$1"`, "sh", word[0])
+		found.Dir = repo
+		f.CheckFound = found.Run() == nil
 	}
-	return doctor.Result{Name: name, Status: doctor.OK, Detail: dir + " resolves every shimmed tool"}
+	var fs syscall.Statfs_t
+	if syscall.Statfs(dir, &fs) == nil {
+		f.FreeMB = int64(fs.Bavail) * int64(fs.Bsize) >> 20 //nolint:gosec // a disk's size fits
+	}
+	if !network {
+		return f
+	}
+	for _, name := range slices.Sorted(maps.Keys(cfg.Providers)) {
+		if d, ok := driver.ByName(name); ok {
+			info, err := d.Probe(ctx)
+			if info.Detail == "" {
+				info.Detail = said(err)
+			}
+			f.Providers = append(f.Providers, core.ProviderFacts{Name: name, Usable: err == nil && info.Installed && info.SignedIn,
+				Verified: cfg.Providers[name].Verified, Version: info.Version, Detail: info.Detail})
+		}
+	}
+	if !f.Forge {
+		return f
+	}
+	workflows, _ := filepath.Glob(filepath.Join(repo, ".github", "workflows", "*.y*ml"))
+	var err error
+	f.Workflows = len(workflows) > 0
+	if f.Scopes, f.ScopesKnown, err = forge.Auth(ctx, askForge, repo); err != nil {
+		f.GHErr = said(err)
+		return f
+	}
+	set, err := forge.NewGitHub(repo, "saddle/", askForge).RepoSettings(ctx)
+	f.SettingsErr, f.RepoAutoMerge, f.Reviews, f.CodeOwners = said(err), set.AutoMerge, set.Reviews, set.CodeOwners
+	f.SignedCommits, f.RequiredChecks = set.SignedCommits, len(set.RequiredChecks)
+	return f
+}
+
+// preflight runs doctor's checks and stores them in the settings row
+// core.DoctorKey: first the local ones, then all of them. With the second
+// it writes each provider's row from its probe: a CLI that cannot run a turn
+// is out, and one that is out with no reset time (doctor or an auth failure
+// put it out) is available again. One out until a reset time is left alone.
+func preflight(ctx context.Context, s *store.Store, dir string, cfg config.Config) (checks []core.Check, err error) {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	for _, network := range []bool{false, true} {
+		snap, err := s.Snapshot(ctx, 0)
+		if err != nil {
+			return nil, err
+		}
+		f := gather(ctx, snap, dir, cfg, network)
+		if checks = core.LocalChecks(f); network {
+			checks = append(checks, core.NetworkChecks(f)...)
+		}
+		row, _ := json.Marshal(checks)
+		err = s.Tx(ctx, func(x *store.Tx) (err error) {
+			for _, p := range f.Providers {
+				i := slices.IndexFunc(snap.Providers, func(old store.Provider) bool { return old.Name == p.Name })
+				if !p.Usable {
+					err = x.PutProvider(store.Provider{Name: p.Name, Detail: "doctor: " + p.Detail})
+				} else if i >= 0 && !snap.Providers[i].Available && snap.Providers[i].OutUntil == 0 {
+					err = x.PutProvider(store.Provider{Name: p.Name, Available: true})
+				}
+				if err != nil {
+					return err
+				}
+			}
+			return x.Set(core.DoctorKey, string(row), "doctor")
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+	return checks, nil
 }

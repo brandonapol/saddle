@@ -1,6 +1,7 @@
 # ADR 0011: A batch is one linear stack, merged once by fast-forward
 
-- Status: Superseded by [ADR 0012](0012-branches-are-the-truth.md)
+- Status: Superseded by [ADR 0012](0012-branches-are-the-truth.md), and that by [ADR 0013](0013-saddle-v2.md)
+  (no batches and no stacks)
 - Issue: #913. Related: #912, #908, ADR 0003, ADR 0007, ADR 0008, ADR 0009,
   #832, #833, #836
 

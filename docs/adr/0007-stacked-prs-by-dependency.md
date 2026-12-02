@@ -1,6 +1,7 @@
 # ADR 0007: Stacked PRs by default, stacked only by dependency
 
-- Status: Superseded by [ADR 0012](0012-branches-are-the-truth.md)
+- Status: Superseded by [ADR 0012](0012-branches-are-the-truth.md), and that by [ADR 0013](0013-saddle-v2.md)
+  (no stacked PRs at all: `after` waits for the merge)
 - Issue: #52 (stacked PRs by default). Refined by #193, #358 (dependencies
   stack whatever the files), #226 and #751 (file overlap does not stack).
   Related: #779, #805

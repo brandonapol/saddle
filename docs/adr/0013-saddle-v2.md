@@ -1,7 +1,8 @@
 # ADR 0013: Saddle v2 is one engine over SQLite, headless turns, and the forge as the merger
 
-- Status: Proposed
-- Issue: #955. Bends ADR 0005. Accepts ADR 0010 in a
+- Status: Accepted (the owner's decision to cut over, #986)
+- Issue: #955. Supersedes ADR 0005, ADR 0009, ADR 0010 and ADR 0012, and
+  with 0012 what it had superseded (ADR 0003, 0007, 0008, 0011). Bends ADR 0005. Accepts ADR 0010 in a
   stronger form. Builds on ADR 0012 and removes its `after` stacking.
   Keeps ADR 0001, 0002, 0004 and 0006.
 
@@ -16,7 +17,8 @@ TUI hosts the loops and does I/O every second, so it is slow. Saddle
 performs merges itself, so it has to model each repo rule and misses some
 (#753).
 
-The full design is `docs/v2/ARCHITECTURE.md`.
+The full design is `docs/ARCHITECTURE.md` (`docs/v2/ARCHITECTURE.md` until the
+cutover, #986).
 
 ## Decision
 
@@ -66,3 +68,5 @@ The full design is `docs/v2/ARCHITECTURE.md`.
 - Narrator, forecast, sentinel, planner view, runq, SRE mode, remote
   control, SSO, GitLab, and the gemini and opencode adapters are not in 2.0.
 - v1 keeps shipping from the repo root until v2, in `v2/`, can build itself.
+  (Done in #986: the rewrite is the repo, it ships as v0.2.0, and v1 is the
+  tag `v0.1.0`. "v2" stays the name of this design.)

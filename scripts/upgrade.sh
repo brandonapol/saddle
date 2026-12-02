@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Bring the local saddle harness up to date with origin/main, then reinstall.
+# Bring the local saddle up to date with origin/main, then reinstall.
 # Off main, installs the current checkout without touching git.
 # Never discards local work: any problem prints what is wrong and exits 1.
 #
@@ -52,9 +52,11 @@ if [ -x "$bin" ]; then
     echo "Installed:  $bin ($("$bin" version 2>/dev/null || echo unknown))"
 fi
 
-# Warn, never kill: running processes keep the old binary until restarted.
+# Say so, never kill: running processes keep the old binary. The engine hands
+# over by itself; the TUI has to be started again.
 running="$(pgrep -x saddle 2>/dev/null | grep -vx "$$" || true)"
 if [ -n "$running" ]; then
-    echo "WARNING: saddle is still running from the old binary (pid: $(echo $running | tr '\n' ' '))."
-    echo "         Restart the daemon/TUI to pick up the new version."
+    echo "Note: saddle is still running from the old binary (pid: $(echo $running | tr '\n' ' '))."
+    echo "      An engine hands over to the new one at the next command that changes something;"
+    echo "      running turns carry on. Quit 'saddle up' and start it again."
 fi

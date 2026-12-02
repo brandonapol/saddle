@@ -1,591 +1,848 @@
 package engine
 
 import (
+	"context"
+	"errors"
+	"flag"
 	"fmt"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
+	"runtime"
+	"strconv"
 	"strings"
+	"sync"
+	"syscall"
 	"testing"
 	"time"
 
-	"github.com/brandonapol/saddle/internal/agent"
-	"github.com/brandonapol/saddle/internal/app"
 	"github.com/brandonapol/saddle/internal/config"
-	"github.com/brandonapol/saddle/internal/gitx"
+	"github.com/brandonapol/saddle/internal/core"
+	"github.com/brandonapol/saddle/internal/driver"
+	"github.com/brandonapol/saddle/internal/driver/fake"
+	"github.com/brandonapol/saddle/internal/forge"
+	forgefake "github.com/brandonapol/saddle/internal/forge/fake"
+	"github.com/brandonapol/saddle/internal/git"
+	"github.com/brandonapol/saddle/internal/mcp"
 	"github.com/brandonapol/saddle/internal/store"
-	"github.com/brandonapol/saddle/internal/usage"
+	"github.com/brandonapol/saddle/internal/turn"
 )
 
-// screenTmux shows each window the screen set for it.
-type screenTmux struct {
-	n       int
-	screens map[string]string
-	keys    map[string][]string
-	texts   map[string][]string
-}
+var bg = context.Background()
 
-func (f *screenTmux) HasSession() bool                          { return true }
-func (f *screenTmux) NewSession(n, d, c string) (string, error) { return f.NewWindow(n, d, c) }
-func (f *screenTmux) NewWindow(string, string, string) (string, error) {
-	f.n++
-	return fmt.Sprintf("@%d", f.n), nil
-}
-func (f *screenTmux) KillWindow(string) error { return nil }
-func (f *screenTmux) Alive(string) bool       { return true }
-func (f *screenTmux) SendText(w, s string) error {
-	if f.texts == nil {
-		f.texts = map[string][]string{}
+// The test binary is also the saddle binary the engine runs: `turn` is the
+// real wrapper on the fake driver, `engine` is the real engine and `mcp` the
+// real MCP server, each as cmd/saddle runs it.
+func TestMain(m *testing.M) {
+	if len(os.Args) > 1 {
+		registerFake()
+		switch os.Args[1] {
+		case "turn":
+			os.Exit(wrapper(os.Args[2:]))
+		case "mcp":
+			os.Exit(mcp.Main(bg, os.Getenv, "test", os.Stdin, os.Stdout, os.Stderr))
+		case "engine":
+			os.Exit(detached(os.Args[2:]))
+		}
 	}
-	f.texts[w] = append(f.texts[w], s)
-	return nil
+	dir, err := os.MkdirTemp("", "engine-test")
+	if err != nil {
+		panic(err)
+	}
+	bin := filepath.Join(dir, "saddle-fake")
+	build := exec.Command("go", "build", "-o", bin, "github.com/brandonapol/saddle/internal/driver/fake/saddle-fake")
+	if out, err := build.CombinedOutput(); err != nil {
+		panic(fmt.Sprintf("build the fake CLI: %v\n%s", err, out))
+	}
+	// Wrappers inherit these: the fake CLI, and a git that reads no config
+	// outside the test.
+	for k, v := range map[string]string{
+		fake.BinEnv: bin, "GIT_CONFIG_GLOBAL": os.DevNull, "GIT_CONFIG_SYSTEM": os.DevNull,
+		"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com",
+		"GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com",
+	} {
+		_ = os.Setenv(k, v)
+	}
+	registerFake()
+	code := m.Run()
+	_ = os.RemoveAll(dir)
+	os.Exit(code)
 }
-func (f *screenTmux) SendKeys(w string, k ...string) error {
-	f.keys[w] = append(f.keys[w], k...)
-	return nil
-}
-func (f *screenTmux) Capture(w string, _ int) (string, error) { return f.screens[w], nil }
-func (f *screenTmux) KillSession() error                      { return nil }
 
-func setup(t *testing.T) (*app.App, *screenTmux) {
+// registerFake gives the engine and its wrappers the fake driver; the real
+// drivers register themselves, as in cmd/saddle.
+func registerFake() {
+	if d, ok := fake.FromEnv(os.Getenv); ok {
+		driver.Register(d)
+		if d.As = os.Getenv("ENGINE_TEST_SECOND"); d.As != "" { // a second provider, for the tests that route to two
+			driver.Register(d)
+		}
+	}
+}
+
+// wrapper is `saddle turn`, as cmd/saddle has it, on the fake driver.
+func wrapper(args []string) int {
+	fs := flag.NewFlagSet("turn", flag.ContinueOnError)
+	o := turn.Options{}
+	o.Flags(fs)
+	fs.StringVar(&o.StateDir, "state", "", "")
+	logFD := fs.Int("log-fd", 0, "")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	attempt, _ := strconv.ParseInt(fs.Arg(0), 10, 64)
+	syscall.CloseOnExec(*logFD)
+	o.Log = os.NewFile(uintptr(*logFD), "attempt log")
+	self, _ := os.Executable()
+	o.MCP = []string{self, "mcp"}
+	s, err := store.Open(o.StateDir)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	defer s.Close()
+	ctx, cancel := signalContext()
+	defer cancel()
+	if err := turn.Run(ctx, s, attempt, o); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	return 0
+}
+
+// detached is `saddle engine --foreground`, as Ensure starts it.
+func detached(args []string) int {
+	fs := flag.NewFlagSet("engine", flag.ContinueOnError)
+	o := Options{Build: os.Getenv("ENGINE_TEST_BUILD")}
+	fs.Bool("foreground", false, "")
+	fs.StringVar(&o.StateDir, "state", "", "")
+	fs.DurationVar(&o.Wait, "wait", 0, "")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	o.Config, _ = config.Load(o.StateDir)
+	s, err := store.Open(o.StateDir)
+	if err != nil {
+		return 1
+	}
+	defer s.Close()
+	ctx, cancel := signalContext()
+	defer cancel()
+	if err := Run(ctx, s, o); err != nil {
+		return 1
+	}
+	return 0
+}
+
+func signalContext() (context.Context, context.CancelFunc) {
+	return signal.NotifyContext(bg, syscall.SIGTERM, syscall.SIGINT)
+}
+
+// clock is the engine's time in a test. It moves only when the test says.
+type clock struct {
+	mu      sync.Mutex
+	now     time.Time
+	waiters map[chan time.Time]time.Time
+}
+
+func (c *clock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.now
+}
+
+func (c *clock) After(d time.Duration) <-chan time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	ch := make(chan time.Time, 1)
+	if d <= 0 {
+		ch <- c.now
+	} else {
+		c.waiters[ch] = c.now.Add(d)
+	}
+	return ch
+}
+
+func (c *clock) advance(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.now = c.now.Add(d)
+	for ch, at := range c.waiters {
+		if !at.After(c.now) {
+			ch <- c.now
+			delete(c.waiters, ch)
+		}
+	}
+}
+
+// world is a repo with an origin, a state directory and a fake clock.
+type world struct {
+	t     *testing.T
+	s     *store.Store
+	state string
+	clock *clock
+	o     Options
+
+	mu    sync.Mutex
+	ticks []tick
+}
+
+type tick struct {
+	now     int64
+	applied int
+}
+
+func sh(t *testing.T, dir, command string) string {
 	t.Helper()
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("git not installed")
+	cmd := exec.Command("sh", "-c", command)
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("%s: %v\n%s", command, err, out)
 	}
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	t.Setenv("HOME", t.TempDir()) // RootTrusted reads ~/.claude.json
-	t.Setenv("SADDLE_ROOT", "")
-	t.Setenv("SADDLE_TASK", "")
-	t.Setenv("SADDLE_TRAIN", "")
-	for _, k := range []string{"GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME"} {
-		t.Setenv(k, "t")
-	}
-	for _, k := range []string{"GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL"} {
-		t.Setenv(k, "t@example.com")
-	}
+	return strings.TrimSpace(string(out))
+}
+
+func newWorld(t *testing.T) *world {
+	t.Helper()
 	root := t.TempDir()
-	if err := os.WriteFile(filepath.Join(root, "a.go"), []byte("package a\n"), 0o644); err != nil {
+	sh(t, root, "git init -q --bare -b main origin.git && git clone -q origin.git main 2>/dev/null")
+	repo := filepath.Join(root, "main")
+	sh(t, repo, "git checkout -q -b main && echo one > a.txt && git add . && git commit -q -m first && git push -q origin main")
+	w := &world{t: t, state: filepath.Join(repo, ".saddle"),
+		clock: &clock{now: time.UnixMilli(1_700_000_000_000), waiters: map[chan time.Time]time.Time{}}}
+	s, err := store.Open(w.state)
+	if err != nil {
 		t.Fatal(err)
 	}
-	for _, args := range [][]string{{"init", "-q", "-b", "main"}, {"add", "-A"}, {"commit", "-qm", "init"}} {
-		if _, err := gitx.Run(root, args...); err != nil {
-			t.Fatal(err)
+	s.Now = w.clock.Now
+	w.s = s
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Load(w.state) // there is no config.toml: the defaults
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.o = Options{StateDir: w.state, Exe: self, Build: "test", Clock: w.clock, Config: cfg,
+		Repo: git.Repo{Dir: repo, Worktrees: filepath.Join(w.state, "worktrees")}}
+	w.o.Tick = func(now, _ int64, applied, _ int) {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		w.ticks = append(w.ticks, tick{now, applied})
+	}
+	// Registered first, so it runs last: no turn outlives its test.
+	t.Cleanup(func() {
+		for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+			alive := 0
+			for _, a := range w.snap().Running {
+				if a.PID > 0 {
+					_ = syscall.Kill(a.PID, syscall.SIGKILL)
+				}
+				// Once the wrapper is dead this ends the attempt and kills its CLI.
+				if up, err := turn.Alive(bg, s, w.state, a.ID); up || err != nil {
+					alive++
+				}
+			}
+			if alive == 0 {
+				break
+			}
+		}
+		_ = s.Close()
+	})
+	return w
+}
+
+func (w *world) tx(fn func(*store.Tx) error) {
+	w.t.Helper()
+	if err := w.s.Tx(bg, fn); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+func (w *world) snap() store.Snapshot {
+	w.t.Helper()
+	snap, err := w.s.Snapshot(bg, 1)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return snap
+}
+
+// spawn makes a worker task whose turns play script on the fake driver.
+func (w *world) spawn(title string, script fake.Script) int64 {
+	w.t.Helper()
+	var id int64
+	w.tx(func(x *store.Tx) error {
+		task, err := x.CreateTask(store.Task{Title: title, Prompt: script.Prompt(), Provider: "fake"})
+		id = task.ID
+		return err
+	})
+	return id
+}
+
+// start runs an engine and returns how to stop it and wait for it.
+func (w *world) start(o Options) (stop func() error) {
+	ctx, cancel := context.WithCancel(bg)
+	done := make(chan error, 1)
+	go func() { done <- Run(ctx, w.s, o) }()
+	var once sync.Once
+	var err error
+	stop = func() error {
+		once.Do(func() {
+			cancel()
+			err = <-done
+		})
+		return err
+	}
+	w.t.Cleanup(func() { _ = stop() })
+	return stop
+}
+
+// until waits for the database to say something. It is the only waiting the
+// tests do: the engine's own time is the fake clock.
+func (w *world) until(what string, cond func(store.Snapshot) bool) store.Snapshot {
+	w.t.Helper()
+	for deadline := time.Now().Add(60 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		snap := w.snap()
+		if cond(snap) {
+			return snap
+		}
+		if time.Now().After(deadline) {
+			logs, _ := filepath.Glob(filepath.Join(w.state, "logs", "*", "*.jsonl"))
+			for _, l := range logs {
+				data, _ := os.ReadFile(l)
+				w.t.Logf("%s:\n%s", l, data)
+			}
+			w.t.Fatalf("timed out waiting until %s\nlive: %+v\nrunning: %+v\nretries: %+v", what, snap.Live, snap.Running, snap.Retries)
 		}
 	}
-	a, err := app.Open(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { a.Close() })
-	ft := &screenTmux{screens: map[string]string{}, keys: map[string][]string{}}
-	a.Tmux = ft
-	if _, err := a.EnsureOrchestrator(); err != nil {
-		t.Fatal(err)
-	}
-	return a, ft
 }
 
-func orchNotices(t *testing.T, a *app.App) string {
-	t.Helper()
-	ns, err := a.Store.TakeNotices(app.OrchestratorID, true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return store.FormatNotices(ns)
-}
-
-func TestEngineReportsWorkerThatStoppedWithoutDone(t *testing.T) {
-	a, ft := setup(t)
-	w, err := a.Spawn(app.SpawnReq{Title: "meter"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	ft.screens[w.Window] = "working…"
-	e := New(a)
-	must(t, e.Tick())
-	orchNotices(t, a) // spawn notices, if any
-	must(t, a.Store.SetStatus(w.ID, store.Idle))
-	ft.screens[w.Window] = "all done, I think"
-	must(t, e.Tick())
-	got := orchNotices(t, a)
-	if !strings.Contains(got, w.ID+" (meter) stopped without calling done") || !strings.Contains(got, "all done, I think") {
-		t.Fatalf("notices %q", got)
-	}
-	must(t, e.Tick())
-	if got := orchNotices(t, a); got != "" {
-		t.Fatalf("reported twice: %q", got)
-	}
-}
-
-func TestEngineFirstTickDoesNotReplayOldStates(t *testing.T) {
-	a, _ := setup(t)
-	w, err := a.Spawn(app.SpawnReq{Title: "meter"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	must(t, a.Store.SetStatus(w.ID, store.Idle))
-	orchNotices(t, a)
-	must(t, New(a).Tick())
-	if got := orchNotices(t, a); got != "" {
-		t.Fatalf("a restarted engine re-reported: %q", got)
-	}
-}
-
-func TestEngineReportsPromptThatSits(t *testing.T) {
-	a, ft := setup(t)
-	w, err := a.Spawn(app.SpawnReq{Title: "meter"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	clock := time.Now()
-	e := New(a)
-	e.now = func() time.Time { return clock }
-	must(t, e.Tick())
-	orchNotices(t, a)
-
-	ft.screens[w.Window] = "Do you want to proceed?\n❯ 1. Yes\n  2. No"
-	must(t, e.Tick()) // first sight of the screen
-	if got := orchNotices(t, a); got != "" {
-		t.Fatalf("reported before the prompt settled: %q", got)
-	}
-	clock = clock.Add(5 * time.Second)
-	must(t, e.Tick())
-	if st, _ := a.Store.Task(w.ID); st.Status != store.NeedsYou {
-		t.Fatalf("status %q", st.Status)
-	}
-	got := orchNotices(t, a)
-	if !strings.Contains(got, w.ID+" (meter) is waiting on a permission prompt") || !strings.Contains(got, "Do you want to proceed?") {
-		t.Fatalf("notices %q", got)
-	}
-}
-
-func must(t *testing.T, err error) {
-	t.Helper()
-	if err != nil {
-		t.Fatal(err)
-	}
-}
-
-// limitScreen is Claude Code parked on a session usage limit (#180).
-const limitScreen = `You've hit your session limit · resets 12:10pm (America/New_York)
-
-● Usage limit reached · continuing automatically at 12:10pm · esc to cancel
-╭────────────╮
-│ >          │
-╰────────────╯
-  ⚠ Usage limit reached · limit resets 12:10pm`
-
-func TestEngineParksWorkerOnUsageLimit(t *testing.T) {
-	a, ft := setup(t)
-	w, err := a.Spawn(app.SpawnReq{Title: "meter"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	clock := time.Now()
-	e := New(a)
-	e.now = func() time.Time { return clock }
-	ft.screens[w.Window] = "working…"
-	must(t, e.Tick())
-	orchNotices(t, a)
-
-	ft.screens[w.Window] = limitScreen
-	must(t, e.Tick())
-	clock = clock.Add(5 * time.Second)
-	must(t, e.Tick())
-	if st, _ := a.Store.Task(w.ID); st.Status != app.StatusPaused {
-		t.Fatalf("status %q while the banner is up", st.Status)
-	}
-	got := orchNotices(t, a)
-	if !strings.Contains(got, w.ID+" (meter) is parked on a Claude usage limit") || !strings.Contains(got, "12:10pm (America/New_York)") {
-		t.Fatalf("notices %q", got)
-	}
-	for range 3 {
-		clock = clock.Add(5 * time.Second)
-		must(t, e.Tick())
-	}
-	if got := orchNotices(t, a); got != "" {
-		t.Fatalf("nagged again: %q", got)
-	}
-	if k := ft.keys[w.Window]; len(k) > 0 {
-		t.Fatalf("sent keys into a parked pane: %v", k)
-	}
-
-	ft.screens[w.Window] = "⏺ Picking up where I left off"
-	must(t, e.Tick())
-	if st, _ := a.Store.Task(w.ID); st.Status != store.Running {
-		t.Fatalf("status %q after the banner cleared", st.Status)
-	}
-	clock = clock.Add(5 * time.Second)
-	must(t, e.Tick())
-	if got := orchNotices(t, a); got != "" {
-		t.Fatalf("notified on resume: %q", got)
-	}
-}
-
-// Claude Code's Stop hook marks the worker idle as it hits the limit; that
-// is the park, not a worker that stopped without calling done.
-func TestEngineUsageLimitIsNotStoppedWithoutDone(t *testing.T) {
-	a, ft := setup(t)
-	w, err := a.Spawn(app.SpawnReq{Title: "meter"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	clock := time.Now()
-	e := New(a)
-	e.now = func() time.Time { return clock }
-	ft.screens[w.Window] = "working…"
-	must(t, e.Tick())
-	orchNotices(t, a)
-
-	must(t, a.Store.SetStatus(w.ID, store.Idle))
-	ft.screens[w.Window] = limitScreen
-	must(t, e.Tick())
-	if got := orchNotices(t, a); got != "" {
-		t.Fatalf("reported the park as a stop: %q", got)
-	}
-	clock = clock.Add(5 * time.Second)
-	must(t, e.Tick())
-	got := orchNotices(t, a)
-	if strings.Contains(got, "stopped without calling done") || !strings.Contains(got, "parked on a Claude usage limit") {
-		t.Fatalf("notices %q", got)
-	}
-	// The hook fires again while the banner is up: back to paused, quietly.
-	must(t, a.Store.SetStatus(w.ID, store.Idle))
-	clock = clock.Add(5 * time.Second)
-	must(t, e.Tick())
-	if st, _ := a.Store.Task(w.ID); st.Status != app.StatusPaused {
-		t.Fatalf("status %q", st.Status)
-	}
-	if got := orchNotices(t, a); got != "" {
-		t.Fatalf("nagged again: %q", got)
-	}
-}
-
-// A restarted engine finds the worker it parked still paused on the banner,
-// keeps quiet about it and still puts it back to running after the reset.
-func TestRestartedEngineResumesUsageParkedWorker(t *testing.T) {
-	a, ft := setup(t)
-	w, err := a.Spawn(app.SpawnReq{Title: "meter"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	must(t, a.Store.SetStatus(w.ID, app.StatusPaused))
-	ft.screens[w.Window] = limitScreen
-	orchNotices(t, a)
-	clock := time.Now()
-	e := New(a)
-	e.now = func() time.Time { return clock }
-	must(t, e.Tick())
-	clock = clock.Add(5 * time.Second)
-	must(t, e.Tick())
-	if got := orchNotices(t, a); got != "" {
-		t.Fatalf("re-notified after a restart: %q", got)
-	}
-	ft.screens[w.Window] = "⏺ Back at it"
-	must(t, e.Tick())
-	if st, _ := a.Store.Task(w.ID); st.Status != store.Running {
-		t.Fatalf("status %q after the banner cleared", st.Status)
-	}
-}
-
-// A task saddle down paused, whose window is gone, is not the engine's to
-// resume.
-func TestEngineLeavesDownPausedTaskAlone(t *testing.T) {
-	a, ft := setup(t)
-	w, err := a.Spawn(app.SpawnReq{Title: "meter"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	must(t, a.Store.SetStatus(w.ID, app.StatusPaused))
-	ft.screens[w.Window] = "⏺ last words"
-	e := New(a)
-	for range 3 {
-		must(t, e.Tick())
-	}
-	if st, _ := a.Store.Task(w.ID); st.Status != app.StatusPaused {
-		t.Fatalf("status %q", st.Status)
-	}
-}
-
-// #321: a worker parked on its adapter's usage limit marks that adapter out
-// of quota, so the next spawn rotates to grok; the banner clearing restores it.
-func TestEngineParkRotatesAdapter(t *testing.T) {
-	a, ft := setup(t)
-	a.Cfg.AdapterPolicy.Failover = config.FailoverPark // the running worker waits; handoff has its own test
-	a.AdapterStatus = func() []agent.Status {
-		var out []agent.Status
-		for _, n := range agent.Names() {
-			out = append(out, agent.Status{Name: n, OK: true})
+// settled waits for a tick that began at the clock's present time and
+// reports how many actions it applied. The write is what wakes the engine.
+func (w *world) settled() int {
+	w.t.Helper()
+	now := w.clock.Now().UnixMilli()
+	w.mu.Lock()
+	from := len(w.ticks)
+	w.mu.Unlock()
+	w.tx(func(x *store.Tx) error { return x.AddEvent(0, "test", "wake") })
+	for deadline := time.Now().Add(60 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		w.mu.Lock()
+		for _, tk := range w.ticks[from:] {
+			if tk.now == now {
+				w.mu.Unlock()
+				return tk.applied
+			}
 		}
-		return out
-	}
-	var told []string
-	a.OwnerNotify = func(s string) { told = append(told, s) }
-	w, err := a.Spawn(app.SpawnReq{Title: "meter"})
-	must(t, err)
-	clock := time.Now()
-	e := New(a)
-	e.now = func() time.Time { return clock }
-	ft.screens[w.Window] = limitScreen
-	must(t, e.Tick())
-	clock = clock.Add(5 * time.Second)
-	must(t, e.Tick())
-	if _, out := a.ExhaustedAdapters(time.Now())[usage.Claude]; !out {
-		t.Fatal("claude not marked out of quota")
-	}
-	if len(told) != 1 || !strings.Contains(told[0], "grok") {
-		t.Fatalf("owner told %q", told)
-	}
-	next, err := a.Spawn(app.SpawnReq{Title: "next"})
-	must(t, err)
-	if got := agent.Recorded(filepath.Join(a.Root, ".saddle", "run", next.ID)); got != usage.Grok {
-		t.Fatalf("next spawn ran %s, want grok", got)
-	}
-	ft.screens[w.Window] = "⏺ Picking up where I left off"
-	must(t, e.Tick())
-	if len(a.ExhaustedAdapters(time.Now())) != 0 {
-		t.Fatal("claude still out after its banner cleared")
+		w.mu.Unlock()
+		if time.Now().After(deadline) {
+			w.t.Fatal("timed out waiting for a tick")
+		}
 	}
 }
 
-func allAdapters() []agent.Status {
-	var out []agent.Status
-	for _, n := range agent.Names() {
-		out = append(out, agent.Status{Name: n, OK: true})
-	}
-	return out
+// attempt reads an attempt; the zero Attempt if there is none.
+func (w *world) attempt(id int64) (a store.Attempt) {
+	w.t.Helper()
+	w.tx(func(x *store.Tx) (err error) {
+		if a, err = x.Attempt(id); errors.Is(err, store.ErrNotFound) {
+			return nil
+		}
+		return err
+	})
+	return a
 }
 
-// #481: a claude worker that runs out mid-task is handed to grok instead
-// of parking: a new agent in a new window and the same worktree, running,
-// with no "parked" notice, and claude stays out for new spawns.
-func TestEngineHandsOffWorkerOnUsageLimit(t *testing.T) {
-	a, ft := setup(t)
-	a.AdapterStatus = allAdapters
-	a.OwnerNotify = func(string) {}
-	w, err := a.Spawn(app.SpawnReq{Title: "meter", Claims: []string{"meter/**"}})
-	must(t, err)
-	clock := time.Now()
-	e := New(a)
-	e.now = func() time.Time { return clock }
-	ft.screens[w.Window] = "You've hit your session limit · resets in 3 hours\n> "
-	must(t, e.Tick())
-	clock = clock.Add(5 * time.Second)
-	must(t, e.Tick())
-	got, err := a.Store.Task(w.ID)
-	must(t, err)
-	if got.Status != store.Running || got.Window == w.Window || got.Worktree != w.Worktree {
-		t.Fatalf("after the limit: %+v", got)
+func task(snap store.Snapshot, id int64) store.Task {
+	for _, t := range append(snap.Live, snap.Ended...) {
+		if t.ID == id {
+			return t
+		}
 	}
-	if ad := a.TaskAdapterName(w.ID); ad != usage.Grok {
-		t.Fatalf("task runs on %s, want grok", ad)
+	return store.Task{}
+}
+
+func retry(snap store.Snapshot, key string) (store.Retry, bool) {
+	for _, r := range snap.Retries {
+		if r.Key == key {
+			return r, true
+		}
 	}
-	if n := orchNotices(t, a); strings.Contains(n, "parked") {
-		t.Fatalf("a handed-off worker was reported parked: %q", n)
-	}
-	ft.screens[got.Window] = "working on it"
-	clock = clock.Add(10 * time.Second)
-	must(t, e.Tick())
-	if st, _ := a.Store.Task(w.ID); st.Status != store.Running {
-		t.Fatalf("finisher status %q", st.Status)
-	}
-	if _, out := a.ExhaustedAdapters(time.Now())[usage.Claude]; !out {
-		t.Fatal("claude no longer out of quota")
+	return store.Retry{}, false
+}
+
+// finished: the worker called finish, its turn is over, and the engine has
+// tried to publish. Nothing is left for these tests' engine to do.
+func finished(id int64) func(store.Snapshot) bool {
+	return func(snap store.Snapshot) bool {
+		t := task(snap, id)
+		_, tried := retry(snap, fmt.Sprintf("publish:t%d", id))
+		return t.State == "working" && t.Reason == "publishing" && len(snap.Running) == 0 && tried
 	}
 }
 
-// codexLimitScreen is codex after its usage-limit error: the turn ended and
-// it waits at its composer. It won't continue on its own.
-const codexLimitScreen = `• Ran make check
-■ You've hit your usage limit. Upgrade to Pro (https://openai.com/chatgpt/pricing) or try again in 2 hours 5 minutes.
-
-› Ask Codex to do anything`
-
-// #480: a codex (or grok) worker parked on its usage limit used to stay
-// paused forever: the notice promised it would continue on its own, as
-// Claude Code does. Once its adapter's quota is back, saddle types it on.
-func TestEngineResumesCodexAfterItsReset(t *testing.T) {
-	a, ft := setup(t)
-	a.Cfg.AdapterPolicy.Failover = config.FailoverPark
-	a.AdapterStatus = allAdapters
-	w, err := a.Spawn(app.SpawnReq{Title: "meter", Adapter: usage.Codex})
-	must(t, err)
-	clock := time.Now()
-	e := New(a)
-	e.now = func() time.Time { return clock }
-	ft.screens[w.Window] = "• Working (3s • esc to interrupt)"
-	must(t, e.Tick())
-	orchNotices(t, a)
-
-	ft.screens[w.Window] = codexLimitScreen
-	must(t, e.Tick())
-	clock = clock.Add(5 * time.Second)
-	must(t, e.Tick())
-	if st, _ := a.Store.Task(w.ID); st.Status != app.StatusPaused {
-		t.Fatalf("status %q while the banner is up", st.Status)
+// wantOnce checks that the task was done exactly once: one slot, one
+// worktree, one attempt that ran to its end, one finish.
+func (w *world) wantOnce(id int64) {
+	w.t.Helper()
+	snap := w.snap()
+	t := task(snap, id)
+	if t.Worktree == "" || t.Branch == "" {
+		w.t.Fatalf("task has no worktree stored: %+v", t)
 	}
-	got := orchNotices(t, a)
-	if strings.Contains(got, "continues on its own") || !strings.Contains(got, "codex") || !strings.Contains(got, "won't continue on its own") {
-		t.Fatalf("notices %q", got)
+	if _, err := os.Stat(filepath.Join(t.Worktree, "a.txt")); err != nil {
+		w.t.Errorf("the worktree is not a checkout of base: %v", err)
 	}
-	clock = clock.Add(time.Hour)
-	must(t, e.Tick())
-	if len(ft.texts[w.Window]) != 0 {
-		t.Fatalf("typed before the reset: %q", ft.texts[w.Window])
+	if list := sh(w.t, w.o.Repo.Dir, "git worktree list --porcelain | grep -c '^worktree '"); list != "2" {
+		w.t.Errorf("%s worktrees; want the main checkout and one", list)
 	}
-
-	clock = clock.Add(2 * time.Hour)
-	must(t, e.Tick())
-	if txt := ft.texts[w.Window]; len(txt) != 1 || txt[0] != app.LimitResumeLine {
-		t.Fatalf("typed %q after the reset", txt)
+	if entries, _ := os.ReadDir(w.o.Repo.Worktrees); len(entries) != 1 {
+		w.t.Errorf("%d directories under worktrees; want 1", len(entries))
 	}
-	if st, _ := a.Store.Task(w.ID); st.Status != store.Running {
-		t.Fatalf("status %q after resuming", st.Status)
+	w.tx(func(x *store.Tx) error {
+		a, err := x.Attempt(1)
+		if err != nil || a.Task != id || a.Outcome != "ok" {
+			w.t.Errorf("attempt 1 = %+v, %v; want it ended ok for t%d", a, err, id)
+		}
+		if _, err := x.Attempt(2); !errors.Is(err, store.ErrNotFound) {
+			w.t.Errorf("a second attempt exists (%v): a turn was duplicated", err)
+		}
+		return nil
+	})
+	count := map[string]int{}
+	for _, e := range snap.Events {
+		if e.Task == id {
+			count[e.Kind]++
+		}
 	}
-	// The old banner still sits in its scrollback: not a new limit.
-	for range 3 {
-		clock = clock.Add(5 * time.Second)
-		must(t, e.Tick())
-	}
-	if st, _ := a.Store.Task(w.ID); st.Status == app.StatusPaused {
-		t.Fatal("re-parked on the old banner")
-	}
-	if _, out := a.ExhaustedAdapters(clock)[usage.Codex]; out {
-		t.Fatal("the old banner marked codex out of quota again")
-	}
-	if len(ft.texts[w.Window]) != 1 {
-		t.Fatalf("typed again: %q", ft.texts[w.Window])
+	for _, kind := range []string{"slot_granted", "worktree", "finished", "turn_ended"} {
+		if count[kind] != 1 {
+			w.t.Errorf("%d %s events; want exactly 1 (all: %v)", count[kind], kind, count)
+		}
 	}
 }
 
-// #480: only the Stop hook marked a worker idle, so a codex worker (no
-// hooks) that stopped without calling done stayed "running" and nobody was
-// told. Its screen sitting still with no working indicator marks it idle;
-// working again marks it running. Hooked workers are left to their hooks.
-func TestEngineMarksHooklessWorkerIdleFromItsScreen(t *testing.T) {
-	a, ft := setup(t)
-	a.AdapterStatus = allAdapters
-	cx, err := a.Spawn(app.SpawnReq{Title: "codex work", Adapter: usage.Codex})
-	must(t, err)
-	cl, err := a.Spawn(app.SpawnReq{Title: "claude work"})
-	must(t, err)
-	clock := time.Now()
-	e := New(a)
-	e.now = func() time.Time { return clock }
-	ft.screens[cx.Window] = "• Working (3s • esc to interrupt)"
-	ft.screens[cl.Window] = "⏺ Done.\n> "
-	must(t, e.Tick())
-	orchNotices(t, a)
-
-	clock = clock.Add(time.Minute) // still working: the timer froze, say
-	must(t, e.Tick())
-	if st, _ := a.Store.Task(cx.ID); st.Status != store.Running {
-		t.Fatalf("working codex marked %q", st.Status)
+func TestEngineTakesATaskFromReadyToFinish(t *testing.T) {
+	w := newWorld(t)
+	id := w.spawn("Add a thing", fake.Finishes())
+	w.start(w.o)
+	w.until("the task has finished", finished(id))
+	w.wantOnce(id)
+	w.tx(func(x *store.Tx) error {
+		f, ok, err := x.Finish(id)
+		if !ok || f.Status != "done" || f.PRTitle == "" {
+			t.Errorf("finish = %+v, %v; want the worker's done, with its PR title, stored by the MCP server", f, ok)
+		}
+		return err
+	})
+	snap := w.snap()
+	if r, _ := retry(snap, "publish:t1"); !strings.Contains(r.LastError, "publishing needs a forge") || r.NextAt != w.clock.Now().UnixMilli()+1000 {
+		t.Errorf("publish retry = %+v; want the error of an engine with no forge, due in a second", r)
 	}
-	ft.screens[cx.Window] = "• I finished the change.\n\n› Ask Codex to do anything"
-	must(t, e.Tick())
-	clock = clock.Add(5 * time.Second)
-	must(t, e.Tick())
-	if st, _ := a.Store.Task(cx.ID); st.Status != store.Running {
-		t.Fatalf("codex marked %q after only 5s", st.Status)
-	}
-	clock = clock.Add(app.HooklessIdleAfter)
-	must(t, e.Tick())
-	if st, _ := a.Store.Task(cx.ID); st.Status != store.Idle {
-		t.Fatalf("codex sitting at its composer is %q, want idle", st.Status)
-	}
-	if got := orchNotices(t, a); !strings.Contains(got, cx.ID+" (codex work) stopped without calling done") {
-		t.Fatalf("notices %q", got)
-	}
-	if st, _ := a.Store.Task(cl.ID); st.Status != store.Running {
-		t.Fatalf("hooked claude worker marked %q from its screen", st.Status)
-	}
-
-	ft.screens[cx.Window] = "• Working (1s • esc to interrupt)"
-	must(t, e.Tick())
-	if st, _ := a.Store.Task(cx.ID); st.Status != store.Running {
-		t.Fatalf("codex working again is %q", st.Status)
+	if hb, ok := snap.Heartbeat(); !ok || hb.Build != "test" || hb.PID != os.Getpid() || hb.At != w.clock.Now().UnixMilli() {
+		t.Errorf("heartbeat = %+v, %v; want this engine's, at the clock's time", hb, ok)
 	}
 }
 
-// batchTmux is a screenTmux that batches like tmux.Tmux and counts the tmux
-// processes each call would start.
-type batchTmux struct {
-	*screenTmux
-	execs int
-}
-
-func (b *batchTmux) Alive(w string) bool { b.execs++; return b.screenTmux.Alive(w) }
-func (b *batchTmux) Capture(w string, n int) (string, error) {
-	b.execs++
-	return b.screenTmux.Capture(w, n)
-}
-func (b *batchTmux) Windows() (map[string]bool, error) {
-	b.execs++
-	ws := map[string]bool{}
-	for w := range b.screens {
-		ws[w] = true
+// Doctor runs once when the engine starts, in the background: a preflight
+// that never returns holds up neither the first tick nor a task, and it is
+// told to stop when the engine is.
+func TestThePreflightRunsOnceAndBlocksNothing(t *testing.T) {
+	w := newWorld(t)
+	id := w.spawn("Add a thing", fake.Finishes())
+	started, stopped := make(chan struct{}, 2), make(chan struct{})
+	w.o.Preflight = func(ctx context.Context) {
+		started <- struct{}{}
+		<-ctx.Done()
+		close(stopped)
 	}
-	return ws, nil
-}
-func (b *batchTmux) CaptureMany(lines map[string]int) (map[string]string, error) {
-	b.execs++
-	out := map[string]string{}
-	for w := range lines {
-		out[w] = b.screens[w]
+	stop := w.start(w.o)
+	w.until("the task has finished while the preflight is still running", finished(id))
+	select {
+	case <-started:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the engine never ran the preflight")
 	}
-	return out, nil
-}
-
-// With 16 idle workers a tick starts two tmux processes, not two per
-// worker (#272).
-func TestEngineTickTmuxExecs(t *testing.T) {
-	a, ft := setup(t)
-	bt := &batchTmux{screenTmux: ft}
-	a.Tmux = bt
-	for i := 1; i <= 16; i++ {
-		w := fmt.Sprintf("@%d", i)
-		ft.screens[w] = "idle " + w
-		must(t, a.Store.CreateTask(store.Task{ID: fmt.Sprintf("t%d", i), Title: "idle", Status: store.Idle, Window: w}))
+	if err := stop(); err != nil {
+		t.Fatal(err)
 	}
-	e := New(a)
-	must(t, e.Tick())
-	bt.execs = 0
-	must(t, e.Tick())
-	if bt.execs > 2 {
-		t.Fatalf("a steady tick ran %d tmux processes with 16 idle workers, want at most 2", bt.execs)
+	select {
+	case <-stopped:
+	default:
+		t.Error("the engine returned before its preflight had")
 	}
-	if got := e.screens["t7"]; got == nil || got.text != "idle @7" {
-		t.Fatalf("t7's screen = %+v, want it read", got)
+	if len(started) != 0 {
+		t.Error("the preflight ran more than once")
 	}
 }
 
-// #798: one engine tick on a worker sitting at a login screen marks its
-// adapter unauthenticated and hands the task off, instead of leaving it
-// for the hung watchdog or a human.
-func TestEngineHandsOffWorkerAtLoginScreen(t *testing.T) {
-	a, ft := setup(t)
-	a.AdapterStatus = allAdapters
-	a.OwnerNotify = func(string) {}
-	w, err := a.Spawn(app.SpawnReq{Title: "meter", Claims: []string{"meter/**"}})
-	must(t, err)
-	clock := time.Now()
-	e := New(a)
-	e.now = func() time.Time { return clock }
-	ft.screens[w.Window] = "API Error: 401 {\"type\":\"error\",\"error\":{\"type\":\"authentication_error\",\"message\":\"OAuth token has expired.\"}} · Please run /login\n> "
-	must(t, e.Tick())
-	clock = clock.Add(5 * time.Second)
-	must(t, e.Tick())
-	got, err := a.Store.Task(w.ID)
-	must(t, err)
-	if got.Window == w.Window || got.Worktree != w.Worktree {
-		t.Fatalf("after the login screen: %+v", got)
+// A turn's prompt is the task's undelivered messages: they are marked as
+// delivered by the attempt in the transaction that records it.
+func TestATurnIsStartedWithTheTasksPendingMessages(t *testing.T) {
+	w := newWorld(t)
+	id := w.spawn("Add a thing", fake.Hangs())
+	w.tx(func(x *store.Tx) error {
+		_, err := x.Send(store.Message{To: id, Sender: "owner", Body: "and mind the tests"})
+		return err
+	})
+	w.start(w.o)
+	// With a message after it the prompt is no script, so the fake CLI plays
+	// its default turn, which ends without finishing, twice.
+	w.until("both turns ended", func(snap store.Snapshot) bool { return task(snap, id).State == "blocked" })
+	w.tx(func(x *store.Tx) error {
+		first, err := x.Delivered(1)
+		if len(first) != 1 || first[0].Body != "and mind the tests" {
+			t.Errorf("attempt 1 was started to deliver %+v; want the owner's message", first)
+		}
+		if second, _ := x.Delivered(2); len(second) != 1 || second[0].Body != core.Unfinished {
+			t.Errorf("attempt 2 was given %+v; want only the engine's note that the turn ended without finish", second)
+		}
+		return err
+	})
+}
+
+// The test the ticket turns on: kill the engine after the n-th step, for
+// every n, and a new engine finishes the task having repeated nothing.
+func TestCrashAtEveryStepRepeatsNothing(t *testing.T) {
+	var seen []string
+	for n := 1; ; n++ {
+		w := newWorld(t)
+		id := w.spawn("Add a thing", fake.Finishes())
+		ctx, cancel := context.WithCancel(bg)
+		killed := make(chan string, 1)
+		var mu sync.Mutex
+		steps := 0
+		o := w.o
+		o.Step = func(name string) {
+			if strings.Contains(name, "close") {
+				return // a turn that ends as it is observed is closed, or not: not a step of this sequence
+			}
+			mu.Lock()
+			steps++
+			hit := steps == n
+			mu.Unlock()
+			if hit {
+				killed <- name
+				cancel()         // the loop stops,
+				runtime.Goexit() // and this action goes no further
+			}
+		}
+		done := make(chan error, 1)
+		go func() { done <- Run(ctx, w.s, o) }()
+		var at string
+		for at == "" {
+			select {
+			case at = <-killed:
+			case <-time.After(5 * time.Millisecond):
+				if finished(id)(w.snap()) {
+					at = "never"
+				}
+			}
+		}
+		cancel()
+		if err := <-done; err != nil {
+			t.Fatalf("kill %d (%s): the engine returned %v", n, at, err)
+		}
+		if at == "never" {
+			w.wantOnce(id)
+			break
+		}
+		seen = append(seen, at)
+		w.start(w.o)
+		w.until(fmt.Sprintf("the task has finished after a kill at step %d (%s)", n, at), finished(id))
+		w.wantOnce(id)
+		if t.Failed() {
+			t.Fatalf("after a kill at step %d (%s)", n, at)
+		}
 	}
-	if ad := a.TaskAdapterName(w.ID); ad == usage.Claude {
-		t.Fatalf("task still on %s", ad)
+	want := []string{"applied start_turn:t1", "worktree made", "worktree stored", "applied create_worktree:t1",
+		"attempt recorded", "turn started", "applied start_turn:t1", "applied publish:t1"}
+	if fmt.Sprint(seen) != fmt.Sprint(want) {
+		t.Errorf("killed at\n %q\nwant every step:\n %q", seen, want)
 	}
-	ex, out := a.ExhaustedAdapters(time.Now())[usage.Claude]
-	if !out || ex.Reason != app.ReasonLogin {
-		t.Fatalf("claude not marked unauthenticated: %+v %v", ex, out)
+}
+
+func TestOfTwoEnginesStartedAtOnceOneRuns(t *testing.T) {
+	w := newWorld(t)
+	ctx, cancel := context.WithCancel(bg)
+	defer cancel()
+	results := make(chan error, 2)
+	for range 2 {
+		go func() { results <- Run(ctx, w.s, w.o) }()
+	}
+	if err := <-results; !errors.Is(err, ErrRunning) {
+		t.Fatalf("the first engine to return gave %v; want ErrRunning", err)
+	}
+	if !Running(w.state) {
+		t.Error("Running is false while an engine holds the lock")
+	}
+	select {
+	case err := <-results:
+		t.Fatalf("the second engine returned too (%v): none is running", err)
+	default:
+	}
+	cancel()
+	if err := <-results; err != nil {
+		t.Fatalf("the engine that ran returned %v", err)
+	}
+	// The lock went with it: the next engine starts.
+	stop := w.start(w.o)
+	w.until("the next engine beats", func(store.Snapshot) bool { return Running(w.state) })
+	if err := stop(); err != nil {
+		t.Fatal(err)
+	}
+	if Running(w.state) {
+		t.Error("Running is true with no engine")
+	}
+}
+
+func TestAFailedActionBacksOffAndStartsAgainWhenItsInputsChange(t *testing.T) {
+	w := newWorld(t)
+	origin := filepath.Join(filepath.Dir(w.o.Repo.Dir), "origin.git")
+	if err := os.Rename(origin, origin+".away"); err != nil { // the fetch fails
+		t.Fatal(err)
+	}
+	id := w.spawn("Add a thing", fake.Finishes())
+	w.start(w.o)
+	const key = "create_worktree:t1"
+	attempts := func(n int) func(store.Snapshot) bool {
+		return func(snap store.Snapshot) bool {
+			r, ok := retry(snap, key)
+			return ok && r.Attempts == n && r.NextAt > w.clock.Now().UnixMilli()
+		}
+	}
+	due := func(snap store.Snapshot) int64 {
+		r, _ := retry(snap, key)
+		return r.NextAt - w.clock.Now().UnixMilli()
+	}
+	snap := w.until("the first failure is recorded", attempts(1))
+	if r, _ := retry(snap, key); due(snap) != 1000 || !strings.Contains(r.LastError, "fetch") {
+		t.Fatalf("retry = %+v; want it due in 1s with git's error", r)
+	}
+	w.clock.advance(999 * time.Millisecond)
+	if n := w.settled(); n != 0 {
+		t.Fatalf("a tick 1ms before the retry was due applied %d actions", n)
+	}
+	w.clock.advance(time.Millisecond)
+	if snap = w.until("the second failure is recorded", attempts(2)); due(snap) != 2000 {
+		t.Fatalf("second retry due in %dms; want 2000", due(snap))
+	}
+	w.clock.advance(2 * time.Second)
+	if snap = w.until("the third failure is recorded", attempts(3)); due(snap) != 4000 {
+		t.Fatalf("third retry due in %dms; want 4000", due(snap))
+	}
+	// An input changes: the action is applied at once and counts from one.
+	w.tx(func(x *store.Tx) error {
+		task, err := x.Task(id)
+		if err != nil {
+			return err
+		}
+		task.Title = "Add another thing"
+		return x.PutTask(task, "retitled", task.Title)
+	})
+	if snap = w.until("the retry starts again", attempts(1)); due(snap) != 1000 {
+		t.Fatalf("after its inputs changed the retry is due in %dms; want 1000", due(snap))
+	}
+	// The cause goes away: the next retry succeeds and its row goes.
+	if err := os.Rename(origin+".away", origin); err != nil {
+		t.Fatal(err)
+	}
+	w.clock.advance(time.Second)
+	snap = w.until("the task has finished", finished(id))
+	if _, ok := retry(snap, key); ok {
+		t.Error("the retry row outlived the action's success")
+	}
+	w.wantOnce(id)
+}
+
+func TestAPanicInAnActionIsAnEventAndARetry(t *testing.T) {
+	w := newWorld(t)
+	id := w.spawn("Add a thing", fake.Finishes())
+	var once sync.Once
+	o := w.o
+	o.Step = func(name string) {
+		if name == "worktree made" {
+			once.Do(func() { panic("boom") })
+		}
+	}
+	w.start(o)
+	snap := w.until("the panic is a retry", func(snap store.Snapshot) bool {
+		_, ok := retry(snap, "create_worktree:t1")
+		return ok
+	})
+	if r, _ := retry(snap, "create_worktree:t1"); r.LastError != "panic: boom" || r.Attempts != 1 {
+		t.Errorf("retry = %+v; want the panic, once", r)
+	}
+	found := false
+	for _, e := range snap.Events {
+		found = found || (e.Kind == "engine_panic" && e.Task == id && strings.Contains(e.Data, "boom"))
+	}
+	if !found {
+		t.Errorf("no engine_panic event for the task in %+v", snap.Events)
+	}
+	w.clock.advance(time.Second)
+	w.until("the task has finished", finished(id))
+	w.wantOnce(id)
+}
+
+func TestATurnWhoseWrapperWasKilledIsClosedAndTheTaskCarriesOn(t *testing.T) {
+	w := newWorld(t)
+	id := w.spawn("Hang", fake.Hangs())
+	w.start(w.o)
+	// The wrapper is killed only once it has stored the session. Killed
+	// between reading the session from the stream and storing it, it leaves
+	// a task with no session, whose next turn is a first turn: it gets the
+	// brief again, which here is the script that hangs.
+	snap := w.until("the turn's CLI is running and its session is stored", func(snap store.Snapshot) bool {
+		return len(snap.Running) == 1 && snap.Running[0].PID > 0 && task(snap, id).Session != ""
+	})
+	if err := syscall.Kill(snap.Running[0].PID, syscall.SIGKILL); err != nil {
+		t.Fatal(err)
+	}
+	for !func() bool { alive, _ := probe(turn.LogPath(w.state, id, 1)); return !alive }() {
+		time.Sleep(time.Millisecond) // until the kernel has dropped the dead wrapper's lock
+	}
+	w.clock.advance(alivePoll) // nothing was written: only the timer finds it
+	// The crash is the task's one unfinished turn. Its follow-up turn has no
+	// script for a prompt, so the fake CLI's default turn ends it unfinished too.
+	w.until("the dead attempt is closed and the follow-up turn has run", func(snap store.Snapshot) bool {
+		return task(snap, id).State == "blocked" && task(snap, id).Reason == "turn_failed"
+	})
+	if a, b := w.attempt(1), w.attempt(2); a.Outcome != "crash" || b.Outcome != "ok" {
+		t.Errorf("attempts ended %q then %q; want crash, then ok", a.Outcome, b.Outcome)
+	}
+}
+
+// A wrapper that exits before it writes a line leaves its attempt looking
+// never started, so it is started again: with a backoff, not in a loop.
+func TestAWrapperThatExitsWithoutAWordIsStartedAgainWithABackoff(t *testing.T) {
+	w := newWorld(t)
+	w.spawn("Add a thing", fake.Finishes())
+	o := w.o
+	var err error
+	if o.Exe, err = exec.LookPath("true"); err != nil {
+		t.Skip(err)
+	}
+	w.start(o)
+	snap := w.until("the second start is a retry", func(snap store.Snapshot) bool {
+		_, ok := retry(snap, "start_turn:t1")
+		return ok
+	})
+	if r, _ := retry(snap, "start_turn:t1"); !strings.Contains(r.LastError, "without a word") || r.Attempts != 1 {
+		t.Errorf("retry = %+v; want one failure that says the wrapper exited without a word", r)
+	}
+	if n := w.settled(); n != 0 {
+		t.Errorf("a tick before the retry was due applied %d actions", n)
+	}
+	if a := w.attempt(2); a.ID != 0 {
+		t.Errorf("a second attempt was made: %+v", a)
+	}
+}
+
+func TestStopEndsTheEngineAndTheNextOneClearsTheRequest(t *testing.T) {
+	w := newWorld(t)
+	id := w.spawn("Hang", fake.Hangs())
+	stop := w.start(w.o)
+	w.until("the turn's CLI is running", func(snap store.Snapshot) bool {
+		return len(snap.Running) == 1 && snap.Running[0].PID > 0
+	})
+	if err := Stop(bg, w.s, w.state, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := stop(); err != nil || Running(w.state) {
+		t.Fatalf("after Stop the engine returned %v, running %v", err, Running(w.state))
+	}
+	snap := w.until("down --turns interrupted the turn", func(snap store.Snapshot) bool { return len(snap.Running) == 0 })
+	if got := task(snap, id); got.State != "working" || got.Reason != "message" {
+		t.Errorf("task is %s: %s; want working: message, an interrupted turn", got.State, got.Reason)
+	}
+	// The request is not a latch: the next engine clears it and carries on.
+	w.start(w.o)
+	snap = w.until("the next engine starts the turn again", func(store.Snapshot) bool { return w.attempt(2).ID == 2 })
+	if v := snap.Settings[store.EngineStop].Value; v != "" {
+		t.Errorf("%s is still %q", store.EngineStop, v)
+	}
+}
+
+func TestEnsureStartsADetachedEngineAndANewerBuildTakesOver(t *testing.T) {
+	w := newWorld(t)
+	beats := func(build string, notPID int) func(store.Snapshot) bool {
+		return func(snap store.Snapshot) bool {
+			hb, ok := snap.Heartbeat()
+			return ok && hb.Build == build && hb.PID != notPID && Running(w.state)
+		}
+	}
+	t.Cleanup(func() { _ = Stop(bg, w.s, w.state, false) })
+	t.Setenv("ENGINE_TEST_BUILD", "v1")
+	if err := Ensure(bg, w.s, w.state, "v1"); err != nil {
+		t.Fatal(err)
+	}
+	snap := w.until("a detached v1 engine runs", beats("v1", os.Getpid()))
+	first, _ := snap.Heartbeat()
+	// The same build again starts nothing.
+	if err := Ensure(bg, w.s, w.state, "v1"); err != nil {
+		t.Fatal(err)
+	}
+	if v := w.snap().Settings[store.EngineStop].Value; v != "" {
+		t.Fatalf("Ensure of the running build set %s to %q", store.EngineStop, v)
+	}
+	// Another build asks the first to stop and takes the lock after it.
+	t.Setenv("ENGINE_TEST_BUILD", "v2")
+	if err := Ensure(bg, w.s, w.state, "v2"); err != nil {
+		t.Fatal(err)
+	}
+	w.until("the v2 engine has taken over", beats("v2", first.PID))
+}
+
+func TestTheForgeIsReadOncePerIntervalAndAFailedReadBacksOff(t *testing.T) {
+	w := newWorld(t)
+	f := forgefake.New(forge.Settings{Base: "main"})
+	o := w.o
+	o.Forge = f
+	reads := func() (n int) {
+		for _, c := range f.Calls() {
+			if strings.HasPrefix(c, "OpenPRs") {
+				n++
+			}
+		}
+		return n
+	}
+	w.start(o)
+	w.until("the forge is read", func(store.Snapshot) bool { return reads() == 1 })
+	w.settled()
+	if n := w.settled(); n != 0 || reads() != 1 {
+		t.Fatalf("after the first ticks: %d reads, %d applied by the last; want 1 read and a quiet tick", reads(), n)
+	}
+	// Nothing is live, so the forge is read every four intervals.
+	w.clock.advance(119 * time.Second)
+	if n := w.settled(); n != 0 || reads() != 1 {
+		t.Fatalf("before the idle interval passed: %d reads; want 1", reads())
+	}
+	f.Fail("OpenPRs", errors.New("gh: rate limited"))
+	w.clock.advance(time.Second)
+	snap := w.until("the failed read is a retry", func(snap store.Snapshot) bool {
+		_, ok := retry(snap, "observe_forge")
+		return ok
+	})
+	if r, _ := retry(snap, "observe_forge"); r.LastError != "gh: rate limited" || reads() != 2 {
+		t.Errorf("retry = %+v after %d reads; want the forge's error after 2", r, reads())
+	}
+	f.Fail("OpenPRs", nil)
+	w.clock.advance(time.Second)
+	w.until("the read succeeded and its retry is gone", func(snap store.Snapshot) bool {
+		_, ok := retry(snap, "observe_forge")
+		return !ok && reads() == 3
+	})
+}
+
+func TestEveryActionHasAnApplyFunction(t *testing.T) {
+	for _, d := range core.Dos {
+		if a, ok := appliers[d]; !ok || a.fn == nil || a.deadline <= 0 {
+			t.Errorf("the action %q has no apply function with a deadline", d)
+		}
 	}
 }

@@ -1,20 +1,11 @@
 {
   "name": "saddle",
-  "description": "Orchestrate saddle's parallel Claude Code agents from your own Claude Code session: plan from issues, spawn workers in worktrees, answer their prompts, land them through the merge train and open stacked PRs. Needs the saddle binary on PATH.",
-  "version": "0.1.0",
+  "description": "Make this Claude Code session the orchestrator of saddle in a repo that has run `saddle init`: plan the work, spawn tasks for workers, answer their questions, and wait for what needs you. Needs the saddle binary on PATH.",
+  "version": "0.2.0",
   "author": {
     "name": "Brandon Apol"
   },
   "homepage": "https://github.com/brandonapol/saddle",
   "repository": "https://github.com/brandonapol/saddle",
-  "keywords": ["agents", "parallel", "orchestration", "worktrees", "merge-train"],
-  "types": "./types/index.d.ts",
-  "userConfig": {
-    "claimGuard": {
-      "type": "boolean",
-      "title": "Claim guard in worker sessions",
-      "description": "In saddle's worker sessions, hold Edit, Write and NotebookEdit calls (and obvious Bash writes) on paths the task has not claimed, and ask the worker to claim first. The orchestrator's session is never guarded.",
-      "default": false
-    }
-  }
+  "keywords": ["agents", "parallel", "orchestration", "worktrees"]
 }

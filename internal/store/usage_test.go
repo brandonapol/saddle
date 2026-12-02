@@ -1,244 +1,159 @@
 package store
 
 import (
-	"database/sql"
-	"fmt"
-	"path/filepath"
+	"context"
+	"errors"
+	"reflect"
 	"testing"
 	"time"
 
-	"github.com/brandonapol/saddle/internal/usage"
+	"github.com/brandonapol/saddle/internal/core"
 )
 
-func openTest(t testing.TB) *Store {
-	t.Helper()
-	s, err := Open(filepath.Join(t.TempDir(), "state.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = s.Close() })
-	return s
+// usageWorld is a store on a fake clock with one task.
+type usageWorld struct {
+	t    *testing.T
+	s    *Store
+	now  time.Time
+	task int64
 }
 
-func bucket(minute time.Time, task, model string, in, out int64) usage.Bucket {
-	return usage.Bucket{
-		Key:      usage.Key{Minute: minute, Task: task, Adapter: usage.Claude, Model: model},
-		Tokens:   usage.Tokens{Input: in, Output: out, CacheRead: 10 * in},
-		Messages: 1,
-	}
+func newUsageWorld(t *testing.T) *usageWorld {
+	w := &usageWorld{t: t, s: open(t), now: time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)}
+	w.s.Now = func() time.Time { return w.now }
+	tx(t, w.s, func(x *Tx) error {
+		task, err := x.CreateTask(Task{Title: "a task"})
+		w.task = task.ID
+		return err
+	})
+	return w
 }
 
-func TestUsageBucketsKeepAdapterAndReportedCost(t *testing.T) {
-	s := openTest(t)
-	m := time.Date(2026, 10, 2, 10, 0, 0, 0, time.UTC)
-	b := bucket(m, "t1", "grok-4.7-build", 5, 2)
-	b.Adapter, b.CostUSD = usage.Grok, 0.25
-	must(t, s.AddUsage("g1", false, []usage.Bucket{b}))
-	got, err := s.UsageBuckets(time.Time{})
-	must(t, err)
-	if len(got) != 1 || got[0].Adapter != usage.Grok || got[0].CostUSD != 0.25 {
-		t.Fatalf("buckets = %+v", got)
-	}
+func (w *usageWorld) attempt(provider, model string) (id int64) {
+	w.t.Helper()
+	tx(w.t, w.s, func(x *Tx) (err error) {
+		id, err = x.StartAttempt(Attempt{Task: w.task, Provider: provider, Model: model})
+		return err
+	})
+	return id
 }
 
-// A database created before the usage table existed upgrades in place.
-func TestUsageMigrationFromV2(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "state.db")
-	db, err := sql.Open("sqlite", "file:"+path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, m := range migrations[:2] {
-		if _, err := db.Exec(m); err != nil {
-			t.Fatal(err)
+func (w *usageWorld) session(id string) {
+	w.t.Helper()
+	tx(w.t, w.s, func(x *Tx) error {
+		task, err := x.Task(w.task)
+		if err != nil {
+			return err
 		}
-	}
-	if _, err := db.Exec(`PRAGMA user_version = 2`); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec(`INSERT INTO tasks(id, title, status, created_at, updated_at) VALUES('t1', 'x', 'running', 0, 0)`); err != nil {
-		t.Fatal(err)
-	}
-	db.Close()
+		task.Session = id
+		return x.PutTask(task, "session", id)
+	})
+}
 
-	s, err := Open(path)
+func (w *usageWorld) add(attempt, in, out int64, cost float64, total bool) {
+	w.t.Helper()
+	tx(w.t, w.s, func(x *Tx) error { return x.AddUsage(attempt, in, out, cost, total) })
+}
+
+func (w *usageWorld) tokens(attempt int64) (in, out int64) {
+	w.t.Helper()
+	tx(w.t, w.s, func(x *Tx) error {
+		a, err := x.Attempt(attempt)
+		in, out = a.TokensIn, a.TokensOut
+		return err
+	})
+	return in, out
+}
+
+func (w *usageWorld) rows(since time.Time) []core.Usage {
+	w.t.Helper()
+	rows, err := w.s.Usage(context.Background(), since.UnixMilli())
 	if err != nil {
-		t.Fatal(err)
+		w.t.Fatal(err)
 	}
-	defer func() { _ = s.Close() }()
-	var v int
-	if err := s.db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil {
-		t.Fatal(err)
+	return rows
+}
+
+func TestUsageIsBucketedPerMinuteTaskProviderAndModel(t *testing.T) {
+	w := newUsageWorld(t)
+	start := w.now
+	m := start.Unix() / 60
+	a := w.attempt("claude", "opus")
+	w.add(a, 100, 10, 0.25, false)
+	w.now = start.Add(59 * time.Second) // the same minute
+	w.add(a, 50, 5, 0.25, false)
+	w.now = start.Add(60 * time.Second) // the next one
+	w.add(a, 7, 1, 0.5, false)
+	b := w.attempt("claude", "haiku") // another model, the same minute
+	w.add(b, 3, 2, 0.125, false)
+	w.add(b, 0, 0, 0, false) // nothing reported: no row
+	c := w.attempt("codex", "")
+	w.now = start.Add(3 * time.Minute)
+	w.add(c, 1000, 20, 0, false)
+
+	want := []core.Usage{
+		{Minute: m, Task: w.task, Provider: "claude", Model: "opus", In: 150, Out: 15, Cost: 0.5},
+		{Minute: m + 1, Task: w.task, Provider: "claude", Model: "haiku", In: 3, Out: 2, Cost: 0.125},
+		{Minute: m + 1, Task: w.task, Provider: "claude", Model: "opus", In: 7, Out: 1, Cost: 0.5},
+		{Minute: m + 3, Task: w.task, Provider: "codex", In: 1000, Out: 20},
 	}
-	if v != len(migrations) {
-		t.Fatalf("user_version = %d, want %d", v, len(migrations))
+	if got := w.rows(start); !reflect.DeepEqual(got, want) {
+		t.Errorf("usage rows:\n got %+v\nwant %+v", got, want)
 	}
-	if _, err := s.Task("t1"); err != nil {
-		t.Fatalf("existing task lost: %v", err)
+	// since is rounded down to its minute, and nothing before it is read.
+	if got := w.rows(start.Add(90 * time.Second)); !reflect.DeepEqual(got, want[1:]) {
+		t.Errorf("usage since the second minute:\n got %+v\nwant %+v", got, want[1:])
 	}
-	m := time.Date(2026, 1, 1, 10, 0, 0, 0, time.UTC)
-	if err := s.AddUsage("s1", false, []usage.Bucket{bucket(m, "t1", "opus", 1, 2)}); err != nil {
-		t.Fatal(err)
+	if got := w.rows(start.Add(time.Hour)); len(got) != 0 {
+		t.Errorf("usage since later = %+v, want none", got)
 	}
-	// Reopening is a no-op migration.
-	_ = s.Close()
-	if s, err = Open(path); err != nil {
-		t.Fatal(err)
+	// The attempt holds its own total.
+	if in, out := w.tokens(a); in != 157 || out != 16 {
+		t.Errorf("attempt totals = %d in, %d out; want 157 and 16", in, out)
 	}
-	got, err := s.UsageSince(time.Time{})
-	if err != nil || got.Input != 1 || got.Output != 2 {
-		t.Fatalf("after reopen: %+v, %v", got, err)
+	err := w.s.Tx(context.Background(), func(x *Tx) error { return x.AddUsage(c+1, 1, 1, 0, false) })
+	if !errors.Is(err, ErrNotFound) {
+		t.Errorf("usage for a missing attempt: %v, want ErrNotFound", err)
 	}
 }
 
-// adapterMigration is the migration that adds usage.adapter and labels
-// existing rows from the model id. Pin it: a later migration must not be
-// treated as "the last one", or the labeling UPDATE would run before these
-// rows exist and every adapter would stay the default.
-const adapterMigration = 4
-
-func TestUsageMigrationLabelsExistingProviderRows(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "state.db")
-	db, err := sql.Open("sqlite", "file:"+path)
-	if err != nil {
-		t.Fatal(err)
+func TestARunningTotalCountsOnlyWhatIsNewInItsSession(t *testing.T) {
+	w := newUsageWorld(t)
+	start := w.now
+	// Before the CLI has named its session, a total is the attempt's own.
+	first := w.attempt("codex", "")
+	w.add(first, 40, 4, 0, true)
+	w.session("s1")
+	w.add(first, 100, 10, 0, true)
+	if in, out := w.tokens(first); in != 100 || out != 10 {
+		t.Errorf("first turn = %d in, %d out; want the total, 100 and 10", in, out)
 	}
-	for _, migration := range migrations[:adapterMigration] {
-		if _, err := db.Exec(migration); err != nil {
-			t.Fatal(err)
-		}
+	// A turn that died before reporting holds nothing; the next one counts its tokens.
+	w.attempt("codex", "")
+	w.now = start.Add(10 * time.Minute)
+	third := w.attempt("codex", "")
+	w.add(third, 250, 25, 0, true)
+	if in, out := w.tokens(third); in != 150 || out != 15 {
+		t.Errorf("third turn = %d in, %d out; want what is new, 150 and 15", in, out)
 	}
-	if _, err := db.Exec(`PRAGMA user_version = ` + fmt.Sprint(adapterMigration)); err != nil {
-		t.Fatal(err)
+	// A total below what is held (it never should be) takes nothing away.
+	w.add(third, 200, 30, 0, true)
+	if in, out := w.tokens(third); in != 150 || out != 20 {
+		t.Errorf("after a lower total = %d in, %d out; want 150 and 20", in, out)
 	}
-	for i, model := range []string{"claude-opus-5-5", "gpt-5-codex", "grok-4.7-build"} {
-		if _, err := db.Exec(`INSERT INTO usage(minute, task, model, session, input) VALUES(?,?,?,?,1)`, i+1, "t1", model, fmt.Sprintf("s%d", i)); err != nil {
-			t.Fatal(err)
-		}
+	// A fresh session starts from zero.
+	w.session("s2")
+	w.now = start.Add(20 * time.Minute)
+	fresh := w.attempt("codex", "")
+	w.add(fresh, 30, 3, 0, true)
+	if in, out := w.tokens(fresh); in != 30 || out != 3 {
+		t.Errorf("fresh session = %d in, %d out; want 30 and 3", in, out)
 	}
-	_ = db.Close()
-	s, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
+	var in, out int64
+	for _, r := range w.rows(start) {
+		in, out = in+r.In, out+r.Out
 	}
-	defer func() { _ = s.Close() }()
-	bs, err := s.UsageBuckets(time.Time{})
-	if err != nil {
-		t.Fatal(err)
+	if in != 280 || out != 33 {
+		t.Errorf("usage rows sum to %d in, %d out; want both sessions' totals, 280 and 33", in, out)
 	}
-	if len(bs) != 3 || bs[0].Adapter != usage.Claude || bs[1].Adapter != usage.Codex || bs[2].Adapter != usage.Grok {
-		t.Fatalf("migrated buckets = %+v", bs)
-	}
-}
-
-func TestAddUsageAddsAndResets(t *testing.T) {
-	s := openTest(t)
-	m := time.Date(2026, 1, 1, 10, 0, 30, 0, time.UTC) // truncated to 10:00
-	d := []usage.Bucket{bucket(m, "t1", "opus", 5, 7), bucket(m, "t1", "haiku", 1, 1)}
-
-	// Deltas accumulate.
-	must(t, s.AddUsage("s1", false, d))
-	must(t, s.AddUsage("s1", false, d[:1]))
-	byModel, err := s.UsageByModel(time.Time{}, time.Time{})
-	must(t, err)
-	if len(byModel) != 2 || byModel[1].Key != "opus" || byModel[1].Input != 10 || byModel[1].Output != 14 ||
-		byModel[1].CacheRead != 100 || byModel[1].Messages != 2 {
-		t.Fatalf("after two deltas: %+v", byModel)
-	}
-
-	// A reset replays the session's full transcript; doing it repeatedly
-	// (e.g. every restart) never double counts.
-	full := []usage.Bucket{bucket(m, "t1", "opus", 10, 14), bucket(m, "t1", "haiku", 1, 1)}
-	full[0].Messages = 2
-	for range 3 {
-		must(t, s.AddUsage("s1", true, full))
-	}
-	again, err := s.UsageByModel(time.Time{}, time.Time{})
-	must(t, err)
-	if len(again) != 2 || again[1] != byModel[1] || again[0] != byModel[0] {
-		t.Fatalf("after repeated resets: %+v, want %+v", again, byModel)
-	}
-
-	// Empty, non-reset deltas are a no-op; resets leave other sessions alone.
-	must(t, s.AddUsage("s1", false, nil))
-	must(t, s.AddUsage("s2", false, []usage.Bucket{bucket(m, "t2", "opus", 3, 3)}))
-	must(t, s.AddUsage("s1", true, full))
-	byTask, err := s.UsageByTask(time.Time{}, time.Time{})
-	must(t, err)
-	if len(byTask) != 2 || byTask[0].Key != "t1" || byTask[0].Input != 11 || byTask[1].Key != "t2" || byTask[1].Input != 3 {
-		t.Fatalf("by task: %+v", byTask)
-	}
-}
-
-func TestUsageWindows(t *testing.T) {
-	s := openTest(t)
-	now := time.Date(2026, 1, 8, 12, 0, 0, 0, time.UTC)
-	must(t, s.AddUsage("s1", false, []usage.Bucket{
-		bucket(now.Add(-8*24*time.Hour), "t1", "opus", 1000, 0), // outside 7d
-		bucket(now.Add(-6*time.Hour), "t1", "opus", 100, 0),     // inside 7d, outside 5h
-		bucket(now.Add(-5*time.Hour), "t2", "sonnet", 10, 0),    // on the 5h edge: inside
-		bucket(now.Add(-time.Minute), "t2", "opus", 1, 0),
-	}))
-
-	in := func(d time.Duration) int64 {
-		t.Helper()
-		tok, err := s.UsageSince(now.Add(-d))
-		must(t, err)
-		return tok.Input
-	}
-	if got := in(5 * time.Hour); got != 11 {
-		t.Fatalf("5h input = %d, want 11", got)
-	}
-	if got := in(7 * 24 * time.Hour); got != 111 {
-		t.Fatalf("7d input = %d, want 111", got)
-	}
-	if tok, err := s.UsageSince(now.Add(time.Hour)); err != nil || tok.Total() != 0 {
-		t.Fatalf("empty window = %+v, %v", tok, err)
-	}
-
-	// Bounded window: [now-6h, now-1h) holds the 6h and 5h buckets.
-	byModel, err := s.UsageByModel(now.Add(-6*time.Hour), now.Add(-time.Hour))
-	must(t, err)
-	if len(byModel) != 2 || byModel[0].Key != "opus" || byModel[0].Input != 100 || byModel[1].Key != "sonnet" || byModel[1].Input != 10 {
-		t.Fatalf("bounded by model: %+v", byModel)
-	}
-	byTask, err := s.UsageByTask(now.Add(-6*time.Hour), time.Time{})
-	must(t, err)
-	if len(byTask) != 2 || byTask[0].Input != 100 || byTask[1].Input != 11 {
-		t.Fatalf("by task since 6h: %+v", byTask)
-	}
-}
-
-func must(t *testing.T, err error) {
-	t.Helper()
-	if err != nil {
-		t.Fatal(err)
-	}
-}
-
-// An older binary, which knows fewer migrations, must not lower user_version
-// on a database a newer binary already migrated. Otherwise the newer binary
-// re-runs its migrations and fails with "table already exists".
-func TestOlderBinaryDoesNotDowngradeSchemaVersion(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "state.db")
-	s, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_ = s.Close()
-
-	all := migrations
-	migrations = all[:len(all)-1]
-	s, err = Open(path)
-	migrations = all
-	if err != nil {
-		t.Fatalf("older binary open: %v", err)
-	}
-	_ = s.Close()
-
-	s, err = Open(path)
-	if err != nil {
-		t.Fatalf("newer binary reopen: %v", err)
-	}
-	_ = s.Close()
 }

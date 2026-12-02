@@ -2,7 +2,10 @@
   "mcpServers": {
     "saddle": {
       "command": "saddle",
-      "args": ["plugin", "mcp"]
+      "args": ["mcp"],
+      "env": {
+        "SADDLE_ROLE": "orchestrator"
+      }
     }
   }
 }

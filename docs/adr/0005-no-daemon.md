@@ -1,6 +1,8 @@
 # ADR 0005: No daemon; saddle runs in-process on SQLite
 
-- Status: Accepted (backfilled 2026-11-06 from the decision made on #5)
+- Status: Superseded by [ADR 0013](0013-saddle-v2.md) (one engine process per repo;
+  still no daemon that a command has to reach). Was: Accepted (backfilled
+  2026-11-06 from the decision made on #5)
 - Issue: #5 (the `saddled` daemon, closed as not planned). Related: #45 (the
   reactor, descoped with it), #602, #665, #805
 

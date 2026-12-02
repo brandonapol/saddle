@@ -9,7 +9,7 @@ body:
       value: |
         Write this so a worker can implement it without asking. The orchestrator reads **Difficulty** first and picks the provider and model from it. Name a provider only when the ticket needs a capability just one has. Mechanical or standard when the spec below is complete. Hard when the design still has a policy call (when an expensive model wakes, what the train is allowed to do, what the owner must confirm).
 
-        Off by default unless you say otherwise. Do not widen the change into worker models, the narrator, or the merge train unless that is the feature.
+        Off by default unless you say otherwise. Do not widen the change into worker models, the TUI, or publishing unless that is the feature.
 
         Add the matching `area:*` label if you can.
   - type: dropdown
@@ -77,10 +77,10 @@ body:
     id: claims
     attributes:
       label: Claims
-      description: Path globs this ticket will change, one per line. Autopilot reserves them so disjoint tickets run in parallel. Leave empty and it infers them from the paths named above. See docs/tickets.md.
+      description: Path globs this ticket will change, one per line. Saddle reads them as the ticket's `Touches`: two tasks whose globs overlap do not run at the same time. Leave empty if you cannot tell. See docs/GLOSSARY.md.
       placeholder: |
         internal/autopilot/**
-        docs/tickets.md
+        docs/GLOSSARY.md
   - type: textarea
     id: acceptance
     attributes:
@@ -97,4 +97,4 @@ body:
     attributes:
       label: Related
       description: Issues, docs, or a design note this follows. Optional.
-      placeholder: "Follows #236. Design in docs/runq.md."
+      placeholder: "Follows #236. Design in docs/ARCHITECTURE.md."

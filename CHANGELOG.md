@@ -1,7 +1,7 @@
 # Changelog
 
 All notable changes to saddle, newest first. Each section is generated from the
-pull requests merged since the previous tag by `saddle changelog`; see
+pull requests merged since the previous tag by `make changelog`; see
 docs/VERSIONING.md.
 
 ## v0.1.0 (2026-12-01)

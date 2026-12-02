@@ -1,7 +1,7 @@
 # A single-goroutine reactor making every scheduling decision
 
 - Rejected in: #45 (closed as not planned, descoped with #5). Recorded in
-  `docs/backlog-audit.md` and ADR 0005.
+  `docs/backlog-audit.md` (at the tag `v0.1.0`) and ADR 0005.
 
 ## The idea
 One event loop receives every input (hook events, git deltas, MCP calls,

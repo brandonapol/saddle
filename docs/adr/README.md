@@ -13,17 +13,17 @@ defined in [GLOSSARY.md](../GLOSSARY.md).
 |---|---|---|
 | [0001](0001-forge-layer.md) | One forge interface over `gh` and `glab` | Accepted |
 | [0002](0002-orchestrator-on-any-agent.md) | The orchestrator runs on codex or grok, not only Claude Code | Accepted |
-| [0003](0003-landed-means-on-main.md) | Landing opens the PR; only merged into base is done | Superseded by 0012 |
+| [0003](0003-landed-means-on-main.md) | Landing opens the PR; only merged into base is done | Superseded by 0012, then 0013 |
 | [0004](0004-reconcile-against-github.md) | Reconcile saddle's state against GitHub; no failure latches | Proposed |
-| [0005](0005-no-daemon.md) | No daemon: saddle runs in-process on SQLite | Accepted |
+| [0005](0005-no-daemon.md) | No daemon: saddle runs in-process on SQLite | Superseded by 0013 |
 | [0006](0006-never-the-expensive-model-as-synchronizer.md) | Never use the expensive model to synchronize | Accepted |
-| [0007](0007-stacked-prs-by-dependency.md) | Stacked PRs by default, stacked only by dependency | Superseded by 0012 |
-| [0008](0008-serial-merge-train.md) | One serial merge train lands all work | Superseded by 0012 |
-| [0009](0009-prgraph-engine.md) | One pure PR-graph engine owns the stack: one schema, one state machine, one Reconcile | Proposed; amended by 0012 |
-| [0010](0010-headless-workers.md) | Unattended workers run headless, one invocation per attempt, with a typed result | Proposed |
-| [0011](0011-batch-stack-merged-once.md) | A batch is one linear stack, merged once by fast-forward | Superseded by 0012 |
-| [0012](0012-branches-are-the-truth.md) | One task, one branch, one PR: cut from main, fixed in place, merged by a plain queue | Accepted |
-| [0013](0013-saddle-v2.md) | Saddle v2: one engine over SQLite, headless turns, the forge as the merger | Proposed |
+| [0007](0007-stacked-prs-by-dependency.md) | Stacked PRs by default, stacked only by dependency | Superseded by 0012, then 0013 |
+| [0008](0008-serial-merge-train.md) | One serial merge train lands all work | Superseded by 0012, then 0013 |
+| [0009](0009-prgraph-engine.md) | One pure PR-graph engine owns the stack: one schema, one state machine, one Reconcile | Superseded by 0013 |
+| [0010](0010-headless-workers.md) | Unattended workers run headless, one invocation per attempt, with a typed result | Superseded by 0013 |
+| [0011](0011-batch-stack-merged-once.md) | A batch is one linear stack, merged once by fast-forward | Superseded by 0012, then 0013 |
+| [0012](0012-branches-are-the-truth.md) | One task, one branch, one PR: cut from main, fixed in place, merged by a plain queue | Superseded by 0013 |
+| [0013](0013-saddle-v2.md) | Saddle v2: one engine over SQLite, headless turns, the forge as the merger | Accepted |
 
 ## When a change needs an ADR
 
@@ -35,15 +35,10 @@ Write one, and get it accepted, before the code when a change:
 - spans several packages or adds a new long-lived process or loop;
 - or its ticket says "needs an ADR".
 
-Open work that needed one, and its ADR:
-
-- **#779** (pure PR-graph engine): [ADR 0009](0009-prgraph-engine.md). It
-  replaces the landed list and the integration branch as the source of
-  truth, builds on ADR 0003 and ADR 0004, and uses the glossary's *stack*,
-  *layer*, *landed*, *merged*, *held* and *repair*.
-- **#804** (headless worker mode): [ADR 0010](0010-headless-workers.md). It
-  changes how workers run and how saddle learns their state, and keeps tmux
-  for attended use.
+The code on `main` follows [ADR 0013](0013-saddle-v2.md), whose full design
+is [docs/ARCHITECTURE.md](../ARCHITECTURE.md). ADRs 0001, 0002, 0004 and
+0006 still hold under it. The superseded ones describe saddle v1, which is
+at the tag `v0.1.0`; they stay here as the record of why it changed.
 
 ## Conventions
 

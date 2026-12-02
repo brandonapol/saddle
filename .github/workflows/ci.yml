@@ -11,10 +11,10 @@ concurrency:
 permissions:
   contents: read
 jobs:
-  # Fast feedback, in parallel with the tests (#539). golangci-lint is built
-  # by make setup/golangci-lint at the version the Makefile pins, with the
-  # Makefile's build tags, so CI and `make check/lint` agree (#541).
-  lint:
+  # Fast feedback, in parallel with the tests. golangci-lint is built by
+  # make setup/golangci-lint at the version the Makefile pins, so CI and
+  # `make check/lint` agree (#541).
+  check:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -24,84 +24,18 @@ jobs:
           go-version-file: go.mod
       - run: make setup/golangci-lint
       - run: make check/format check/tidy check/vet check/lint
-  # Saddle v2 is its own module under v2/ (ADR 0013): format, tidy, vet, race
-  # tests with the size and one-store guards, and lint.
-  v2:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: v2/go.mod
-      - run: make setup/golangci-lint
-      - run: make -C v2 check
-  # internal/app, the slowest package, gets shard 1 to itself; the other
-  # packages are dealt across the remaining shards (scripts/ci-race-shard.sh).
+  # Every package with the race detector. The short soak (three seeds of ten
+  # tickets) and the guards (the size budget, one store, only the forge runs
+  # gh) are tests among them.
   test:
-    name: test (race shard ${{ matrix.shard }}/3)
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      - name: Race tests
-        shell: bash # adds pipefail, so tee does not hide a failure
-        run: make test/race/shard SHARD=${{ matrix.shard }} TOTAL=3 COVERPROFILE=cover-${{ matrix.shard }}.out 2>&1 | tee race.log
-      - uses: actions/upload-artifact@v7
-        with:
-          name: cover-${{ matrix.shard }}
-          path: cover-${{ matrix.shard }}.out
-      - name: Slowest packages
-        if: always()
-        run: |
-          {
-            echo "### Race shard ${{ matrix.shard }}/3: slowest packages"
-            echo '```'
-            grep -E '^(ok|FAIL)[[:space:]]' race.log | grep -oE '^(ok|FAIL)[[:space:]]+[^[:space:]]+[[:space:]]+[0-9.]+s' | awk '{print $NF, $2}' | sort -rn | head -10
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-  # Merges the shards' profiles, publishes total and per-package coverage to
-  # the job summary, and fails a PR whose total drops more than 1 point below
-  # main's last recorded total (#543). Pushes to main record the baseline. With
-  # no baseline yet (first run, expired artifact) the gate is skipped.
-  coverage:
-    needs: test
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      actions: read
-    env:
-      GH_TOKEN: ${{ github.token }}
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
-        with:
-          pattern: cover-*
-          merge-multiple: true
-      - name: Fetch main's baseline
-        if: github.event_name == 'pull_request'
-        continue-on-error: true
-        run: |
-          id="$(gh run list --workflow ci --branch main --event push --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')"
-          [ -n "$id" ] && gh run download "$id" --name coverage-baseline --dir baseline || echo "no baseline available"
-      - name: Report and gate
-        shell: bash
-        run: |
-          set -o pipefail
-          BASELINE_FILE=baseline/total.txt TOTAL_FILE=total.txt scripts/cover-report.sh cover-*.out | tee -a "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v7
-        if: github.event_name == 'push'
-        with:
-          name: coverage-baseline
-          path: total.txt
+      - run: make test
   govulncheck:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -110,7 +44,7 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           # Latest 1.27.x, not go.mod's 1.27.0: govulncheck flags the stdlib
-          # fixed in 1.27.2, so scan with the patched toolchain.
+          # fixed in later patch releases, so scan with the patched toolchain.
           go-version: '1.27'
           check-latest: true
       - run: make setup/govulncheck check/vuln
@@ -119,38 +53,16 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-      - run: make test/scripts check/templeak
-  # The plugin's TypeScript tests run inside the claude engine (they import
-  # claude-code/testing), so install the CLI at the minimum version that loads
-  # mods. make test/plugin fails, rather than skips, if claude is missing.
+      - run: make test/scripts
+  # `claude plugin validate` reads the manifests and the skill and needs no
+  # sign-in. The real-CLI canaries do (make canary), so they do not run here.
   plugin:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
       - uses: actions/setup-node@v7
         with:
           node-version: 22
       - run: npm install -g @anthropic-ai/claude-code@2.1.287
       - run: make test/plugin
-      - name: plugin_test.go must not skip
-        shell: bash
-        run: |
-          go test -v -count=1 ./plugin/ | tee plugin.log
-          if grep -q -- '--- SKIP' plugin.log; then echo "plugin tests skipped"; exit 1; fi
-  e2e:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-      - run: sudo apt-get update && sudo apt-get install -y tmux
-      - run: make test/e2e

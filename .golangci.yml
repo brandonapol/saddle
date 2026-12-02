@@ -7,9 +7,10 @@ linters:
         - fmt.Fprint
         - fmt.Fprintf
         - fmt.Fprintln
-        # Deferred cleanup where the primary error is already returned.
+        # Cleanup where the primary error is already returned.
+        - (*os.File).Close
         - (*database/sql.Rows).Close
+        - (*database/sql.Conn).Close
         - (*database/sql.Tx).Rollback
         - (*database/sql.DB).Close
-        - (*os.File).Close
-        - (*github.com/brandonapol/saddle/internal/app.App).Close
+        - (*github.com/brandonapol/saddle/internal/store.Store).Close

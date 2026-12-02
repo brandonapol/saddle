@@ -1,6 +1,7 @@
 # ADR 0008: One serial merge train lands all work
 
-- Status: Superseded by [ADR 0012](0012-branches-are-the-truth.md)
+- Status: Superseded by [ADR 0012](0012-branches-are-the-truth.md), and that by [ADR 0013](0013-saddle-v2.md)
+  (the forge merges; saddle has no train or queue of its own)
 - Issue: #25 (serial train: queue, rebase, test gate, fast-forward). Related:
   #26 (rename map), #819 and ADR 0003, #836, #779, #805
 

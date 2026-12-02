@@ -1,6 +1,9 @@
 # ADR 0012: One task, one branch, one PR: cut from main, fixed in place, merged by a plain queue
 
-- Status: Accepted
+- Status: Superseded by [ADR 0013](0013-saddle-v2.md), which keeps one task, one
+  branch, one PR, cut from main and fixed in place, and replaces the rest:
+  `after` waits for the merge instead of stacking, and the forge merges
+  instead of saddle's queue. Was: Accepted
 - Issue: #930. Supersedes ADR 0003, ADR 0007, ADR 0008 and ADR 0011.
   Amends ADR 0009. Related: #836, #927, fbx67 PR #293.
 

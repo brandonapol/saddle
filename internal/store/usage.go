@@ -1,125 +1,69 @@
 package store
 
 import (
+	"context"
 	"database/sql"
-	"time"
+	"errors"
+	"fmt"
 
-	"github.com/brandonapol/saddle/internal/usage"
+	"github.com/brandonapol/saddle/internal/core"
 )
 
-// UsageTotal is the usage summed over one group (a model or a task).
-type UsageTotal struct {
-	Key string
-	usage.Tokens
-	Messages int64
-}
-
-// AddUsage upsert-adds delta buckets (from usage.Collector.Poll) for one agent
-// session. With reset, the session's stored rows are dropped first, in the same
-// transaction, so buckets that cover the session's whole transcript replace
-// what an earlier process wrote instead of counting it twice.
-func (s *Store) AddUsage(session string, reset bool, bs []usage.Bucket) error {
-	if len(bs) == 0 && !reset {
+// AddUsage records tokens and cost a turn reported: on its attempt's totals
+// and in the usage table, in the minute of this transaction for the
+// attempt's task, provider and model. total says in and out are the running
+// total of the task's session, as codex reports them, not what is new: what
+// the session's attempts already hold is taken off first. Those always add
+// up to the last total reported, so a turn that died before reporting is
+// counted by the next one.
+func (t *Tx) AddUsage(attempt, in, out int64, cost float64, total bool) error {
+	var task int64
+	var provider, model, session string
+	err := t.tx.QueryRow(`SELECT a.task, a.provider, a.model, k.session FROM attempts a JOIN tasks k ON k.id = a.task
+		WHERE a.id = ?`, attempt).Scan(&task, &provider, &model, &session)
+	if errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("attempt %d: %w", attempt, ErrNotFound)
+	} else if err != nil {
+		return err
+	}
+	if total {
+		var hadIn, hadOut int64
+		if err := t.tx.QueryRow(`SELECT COALESCE(SUM(tokens_in), 0), COALESCE(SUM(tokens_out), 0) FROM attempts
+			WHERE id = ?1 OR (task = ?2 AND session = ?3 AND ?3 <> '')`, attempt, task, session).Scan(&hadIn, &hadOut); err != nil {
+			return err
+		}
+		in, out = max(in-hadIn, 0), max(out-hadOut, 0)
+	}
+	if _, err := t.tx.Exec("UPDATE attempts SET tokens_in=tokens_in+?, tokens_out=tokens_out+?, cost=cost+?, session=? WHERE id=?",
+		in, out, cost, session, attempt); err != nil {
+		return err
+	}
+	if in == 0 && out == 0 && cost == 0 {
 		return nil
 	}
-	return s.tx(func(tx *sql.Tx) error {
-		if reset {
-			if _, err := tx.Exec(`DELETE FROM usage WHERE session = ?`, session); err != nil {
-				return err
-			}
-		}
-		for _, b := range bs {
-			_, err := tx.Exec(`INSERT INTO usage(minute, task, adapter, model, session, input, output, cache_read, cache_creation, messages, cost_usd)
-				VALUES(?,?,?,?,?,?,?,?,?,?,?)
-				ON CONFLICT(minute, task, model, session) DO UPDATE SET
-				  adapter = excluded.adapter,
-				  input = input + excluded.input,
-				  output = output + excluded.output,
-				  cache_read = cache_read + excluded.cache_read,
-				  cache_creation = cache_creation + excluded.cache_creation,
-				  messages = messages + excluded.messages,
-				  cost_usd = cost_usd + excluded.cost_usd`,
-				b.Minute.UTC().Truncate(time.Minute).Unix(), b.Task, b.Adapter, b.Model, session,
-				b.Input, b.Output, b.CacheRead, b.CacheCreation, b.Messages, b.CostUSD)
-			if err != nil {
-				return err
-			}
-		}
-		return nil
-	})
+	_, err = t.tx.Exec(`INSERT INTO usage(minute, task, provider, model, tokens_in, tokens_out, cost) VALUES(?,?,?,?,?,?,?)
+		ON CONFLICT(minute, task, provider, model) DO UPDATE SET tokens_in = tokens_in + excluded.tokens_in,
+		tokens_out = tokens_out + excluded.tokens_out, cost = cost + excluded.cost`,
+		t.now/60000, task, provider, model, in, out, cost)
+	return err
 }
 
-// UsageByModel sums usage per model over minutes in [since, until). A zero
-// time leaves that end of the window open.
-func (s *Store) UsageByModel(since, until time.Time) ([]UsageTotal, error) {
-	return s.usageBy("model", since, until)
-}
-
-// UsageByTask sums usage per task over minutes in [since, until).
-func (s *Store) UsageByTask(since, until time.Time) ([]UsageTotal, error) {
-	return s.usageBy("task", since, until)
-}
-
-// UsageSince sums all usage in the trailing window that starts at since.
-func (s *Store) UsageSince(since time.Time) (usage.Tokens, error) {
-	var t usage.Tokens
-	err := s.db.QueryRow(`SELECT COALESCE(SUM(input), 0), COALESCE(SUM(output), 0),
-		COALESCE(SUM(cache_read), 0), COALESCE(SUM(cache_creation), 0)
-		FROM usage WHERE minute >= ?`, minuteFloor(since)).
-		Scan(&t.Input, &t.Output, &t.CacheRead, &t.CacheCreation)
-	return t, err
-}
-
-// UsageBuckets returns stored usage from minutes at or after since, summed
-// over sessions into one bucket per minute, task, adapter and model, oldest first.
-// usage.EstimateBuckets turns them into plan-limit estimates.
-func (s *Store) UsageBuckets(since time.Time) ([]usage.Bucket, error) {
-	rows, err := s.db.Query(`SELECT minute, task, adapter, model, SUM(input), SUM(output), SUM(cache_read), SUM(cache_creation), SUM(messages), SUM(cost_usd)
-		FROM usage WHERE minute >= ? GROUP BY minute, task, adapter, model ORDER BY minute, task, adapter, model`, minuteFloor(since))
+// Usage reads the usage rows from the minute of since (Unix milliseconds)
+// on, oldest first. Prune bounds how far back they go.
+func (s *Store) Usage(ctx context.Context, since int64) ([]core.Usage, error) {
+	rows, err := s.r.QueryContext(ctx, `SELECT minute, task, provider, model, tokens_in, tokens_out, cost FROM usage
+		WHERE minute >= ? ORDER BY minute, task, provider, model`, since/60000)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []usage.Bucket
+	var out []core.Usage
 	for rows.Next() {
-		var b usage.Bucket
-		var minute int64
-		if err := rows.Scan(&minute, &b.Task, &b.Adapter, &b.Model, &b.Input, &b.Output, &b.CacheRead, &b.CacheCreation, &b.Messages, &b.CostUSD); err != nil {
-			return nil, err
-		}
-		b.Minute = time.Unix(minute, 0).UTC()
-		out = append(out, b)
-	}
-	return out, rows.Err()
-}
-
-// usageBy groups by col, which must be a trusted column name.
-func (s *Store) usageBy(col string, since, until time.Time) ([]UsageTotal, error) {
-	hi := int64(1<<63 - 1)
-	if !until.IsZero() {
-		hi = minuteFloor(until)
-	}
-	rows, err := s.db.Query(`SELECT `+col+`, SUM(input), SUM(output), SUM(cache_read), SUM(cache_creation), SUM(messages)
-		FROM usage WHERE minute >= ? AND minute < ? GROUP BY `+col+` ORDER BY `+col, minuteFloor(since), hi)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []UsageTotal
-	for rows.Next() {
-		var u UsageTotal
-		if err := rows.Scan(&u.Key, &u.Input, &u.Output, &u.CacheRead, &u.CacheCreation, &u.Messages); err != nil {
+		var u core.Usage
+		if err := rows.Scan(&u.Minute, &u.Task, &u.Provider, &u.Model, &u.In, &u.Out, &u.Cost); err != nil {
 			return nil, err
 		}
 		out = append(out, u)
 	}
 	return out, rows.Err()
-}
-
-// minuteFloor maps t to the bucket minute containing it; zero means the start of time.
-func minuteFloor(t time.Time) int64 {
-	if t.IsZero() {
-		return 0
-	}
-	return t.UTC().Truncate(time.Minute).Unix()
 }

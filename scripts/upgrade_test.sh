@@ -23,15 +23,13 @@ advance() { # push a new commit to origin from a second clone
 }
 
 # upgrade.sh runs a bare `make install`, which on macOS is Apple's 3.81 even
-# when you ran gmake. The Makefile must accept 3.81 for install but still
-# refuse the multi-line recipes.
+# when you ran gmake. The Makefile must accept it: every recipe is one line.
 repo="$(cd "$(dirname "$script")/.." && pwd)"
 gnumake="$(command -v gmake || command -v make)"
 out="$(cd "$repo" && "$gnumake" -n install MAKE_VERSION=3.81 2>&1)" \
     && ok old-make-installs || fail old-make-installs "$out"
-out="$(cd "$repo" && "$gnumake" -n check/format MAKE_VERSION=3.81 2>&1)"
-[ $? -ne 0 ] && grep -q "too old for 'check/format'" <<<"$out" \
-    && ok old-make-refuses-oneshell || fail old-make-refuses-oneshell "$out"
+grep -q "^\.ONESHELL" "$repo/Makefile" \
+    && fail no-oneshell "the Makefile uses .ONESHELL, which make 3.81 ignores" || ok no-oneshell
 
 d="$(setup uptodate)"; cd "$d/work"
 out="$(bash "$script" 2>&1)"; rc=$?

@@ -3,66 +3,32 @@ on:
   schedule:
     - cron: "17 6 * * *"
   workflow_dispatch:
+permissions:
+  contents: read
 jobs:
-  # The race-enabled suite no longer fits one 60m job (#537), so the e2e
-  # tests are dealt round-robin across shards by scripts/e2e-nightly-shard.sh.
-  # Each shard's go test is held to 40m; the slowest-journeys list (E2E_REPORT)
-  # is printed by make test/e2e and copied to the job summary.
-  e2e-race:
-    name: e2e-race (shard ${{ matrix.shard }}/6)
-    runs-on: ubuntu-latest
-    timeout-minutes: 50
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4, 5, 6]
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-      - run: sudo apt-get update && sudo apt-get install -y tmux
-      - name: Run shard
-        env:
-          E2E_RACE: "1"
-          E2E_GO_TIMEOUT: 40m
-          SHARD: ${{ matrix.shard }}
-        run: |
-          RUN="$(scripts/e2e-nightly-shard.sh "$SHARD" 6)"
-          echo "shard $SHARD/6 -run $RUN"
-          make test/e2e RUN="$RUN" 2>&1 | tee e2e.log
-      - name: Slowest journeys
-        if: always()
-        run: |
-          {
-            echo "### Shard ${{ matrix.shard }}/6: slowest journeys"
-            echo '```'
-            grep -ihE -A12 'slowest' e2e.log || echo "no report (the run died before printing one)"
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-
-  # The 50-change soak (#831): random after edges, real build dependencies
-  # and every injected fault, with nobody at the wheel. Each night draws a
-  # new seed; the summary names it, so `SOAK_SEED=n make test/soak/full`
-  # replays a failure.
+  # The long soak (docs/ARCHITECTURE.md, "The soak"): five seeds of a hundred
+  # tickets through the real engine, store, turn wrapper and MCP server,
+  # against the fake driver, the fake forge and a fake clock. `make soak` is
+  # SOAK_LONG=1 go test -race -timeout 60m -run TestSoak ./internal/soak.
+  # A failure prints its seed and the command that replays it.
   soak:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 70
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      - run: sudo apt-get update && sudo apt-get install -y tmux
-      - name: Run the soak
-        run: make test/soak/full 2>&1 | tee soak.log
+      - name: Run the long soak
+        shell: bash # adds pipefail, so tee does not hide a failure
+        run: make soak 2>&1 | tee soak.log
       - name: Soak summary
         if: always()
         run: |
           {
             echo "### Soak"
             echo '```'
-            grep -E 'soak seed|soak: seed|failed after|passed in|SOAK_SEED' soak.log | tail -20 || echo "no summary (the run died before printing one)"
+            grep -E 'SOAK_SEED|seed|^(ok|FAIL|---)' soak.log | tail -30 || echo "no summary (the run died before printing one)"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -75,8 +41,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
-          # Latest 1.27.x, not go.mod's 1.27.0: govulncheck flags the stdlib
-          # fixed in 1.27.2/1.27.3, so scan with the patched toolchain (as ci.yml does).
+          # Latest 1.27.x, not go.mod's 1.27.0, as ci.yml does.
           go-version: '1.27'
           check-latest: true
       - run: make setup/govulncheck check/vuln
@@ -84,8 +49,8 @@ jobs:
   # A failing nightly opens one tracking issue and then comments on it, found
   # by its fixed title and label, so repeated failures stay in one place.
   report-failure:
-    needs: [e2e-race, soak, govulncheck]
-    if: ${{ always() && (needs.e2e-race.result == 'failure' || needs.soak.result == 'failure' || needs.govulncheck.result == 'failure') }}
+    needs: [soak, govulncheck]
+    if: ${{ always() && (needs.soak.result == 'failure' || needs.govulncheck.result == 'failure') }}
     runs-on: ubuntu-latest
     permissions:
       issues: write
@@ -98,8 +63,8 @@ jobs:
       - name: Open or update the tracking issue
         run: |
           url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-          body="The nightly race e2e, soak or govulncheck failed: $url ($(date -u +%F))"
-          gh label create "$LABEL" --description "Nightly race e2e failures" --color B60205 2>/dev/null || true
+          body="The nightly long soak or govulncheck failed: $url ($(date -u +%F))"
+          gh label create "$LABEL" --description "Nightly failures" --color B60205 2>/dev/null || true
           n="$(gh issue list --label "$LABEL" --state open --search "\"$TITLE\" in:title" --json number,title \
             --jq "[.[] | select(.title == \"$TITLE\")][0].number // empty")"
           if [ -n "$n" ]; then
@@ -107,5 +72,5 @@ jobs:
           else
             gh issue create --title "$TITLE" --label "$LABEL" --body "$body
 
-          Sharded by scripts/e2e-nightly-shard.sh (see .github/workflows/e2e-nightly.yml). The failing shard's slowest-journeys list is in its job summary. This issue is updated on each failing night; close it once the nightly is green."
+          The soak's job summary names the failing seed; SOAK_SEED=n make soak replays it. This issue is updated on each failing night; close it once the nightly is green."
           fi

@@ -1,218 +1,182 @@
-# Quickstart: point Saddle at a repo
+# Quickstart: point saddle at a repo
 
-This gets you from a fresh clone of Saddle to agents working on an epic in
-your own repo. Saddle runs in-process: every `saddle` command opens the repo's
-SQLite state in `.saddle/state.db`, and agents live in a hidden tmux session.
-There is no daemon to start.
+This takes a repo from nothing to a merged PR that an agent wrote. It
+assumes GitHub and a repo you can push to. If you used saddle v1 in the
+repo, step 2 also moves v1 out of the way; the README's
+[Moving from v1](../README.md#moving-from-v1) says what that does.
 
 ## 1. Install
 
-You need Go, git, tmux and an agent CLI on your PATH:
-[Claude Code](https://claude.com/claude-code), or the Codex or Grok CLI. For
-pull requests you also need [gh](https://cli.github.com), logged in. Without
-it Saddle runs local-only (see step 3).
+You need Go 1.27, git, `gh` (signed in: `gh auth status`) and at least one
+signed-in agent CLI: `claude`, `codex` or `grok`.
 
 ```sh
 git clone https://github.com/brandonapol/saddle && cd saddle
-make setup      # dev tools; asks for a Jev key / Claude login only if missing
-make install    # builds saddle into $GOBIN; agents run this binary
+make install
+saddle version
 ```
 
-If `$GOBIN` (by default `~/go/bin`) isn't on your PATH yet, `make install`
-appends one marked line to your shell's config, once: `export PATH=...` in
-`~/.bashrc` or `~/.zshrc`, or `fish_add_path` in fish's `config.fish`. It
-backs the file up to `<file>.saddle-backup` first, never edits your existing
-lines, and leaves a file it can't write alone. Open a new shell (or `source`
-the file) afterwards. `make install NO_PATH=1` only prints the line for you to
-add. `saddle doctor` warns when `saddle` doesn't resolve on PATH and prints
-the exact fix.
+`make install` builds `$GOBIN/saddle` (usually `~/go/bin/saddle`) and, if
+that directory is not on your `PATH`, adds one marked line to your shell's
+config after backing it up. `make install NO_PATH=1` leaves the config alone
+and prints the line instead.
 
-### Or: install through the Claude Code plugin
+To stay up to date: `make upgrade` in the saddle checkout. It fast-forwards
+`main` from origin and reinstalls. A running engine hands over to the new
+binary at the next saddle command; quit and restart `saddle up` yourself.
 
-To orchestrate from your own Claude Code session instead of the TUI, install
-the plugin:
-
-```text
-/plugin marketplace add brandonapol/saddle
-/plugin install saddle@saddle
-```
-
-The plugin needs the `saddle` binary on your PATH, at least at the plugin's
-version. The supported way to get it is `go install` of that release tag:
-
-```sh
-go install github.com/brandonapol/saddle/cmd/saddle@v<plugin version>   # e.g. @v0.1.0
-```
-
-and `$(go env GOPATH)/bin` on your PATH. You don't have to remember this: at
-session start the plugin checks the binary and, when it is missing or older
-than the plugin, prints the exact command above (or, without Go, how to get
-Go first). It never installs anything by itself. To install, run the printed
-command, ask Claude to run it, or run `saddle plugin install --yes` (or the
-plugin's `bin/saddle-check --yes` when saddle is missing), which prints the
-command and then runs it. Dev builds (`make install`) are never flagged.
-
-The first time you use `/saddle:orchestrate` or `/saddle:status` in a repo
-saddle isn't trusted in, the plugin shows the same trust question as
-`saddle init` (step 3) and Claude asks it in the chat. Nothing is written
-until you answer 1; Claude then runs `saddle trust --yes` and carries on.
-In a repo that never ran `saddle init`, the plugin then runs `saddle init` and
-`saddle doctor` for you (steps 3 and 4 below) and shows the doctor table.
-It goes on only when no check fails; warnings are shown but don't block. Fix
-any failures and run the command again. It records this in
-`.saddle/plugin-onboarded`, so it happens once per repo, and it leaves repos
-that already ran `saddle init` alone. Restart Claude Code once afterwards so
-the plugin's MCP tools load for the new repo.
-
-## 2. Stay up to date
-
-```sh
-make upgrade    # fast-forwards main from origin and reinstalls
-```
-
-It refuses to run unless you are on a clean `main`, so it never discards
-local work.
-
-## 3. Initialize your repo
+## 2. Initialize the repo
 
 ```sh
 cd your-repo
 saddle init
 ```
 
-It greets you with a small howdy banner. `--quiet` or a non-terminal stdout
-hides it, and `NO_COLOR` prints it without color.
+This creates `.saddle/` with a commented `config.toml` and adds `.saddle/`
+to `.git/info/exclude`. It installs no hooks and changes no tracked file.
 
-Then, before it writes anything, it asks whether you trust the folder, the way
-Claude Code does, and lists exactly what Saddle will do there: create
-`.saddle/`, install git hooks chained with yours, write each agent worktree's
-`.claude/settings.local.json`, run agents that edit files and run commands,
-and push and merge on GitHub if auto-merge is on. Answer 1 to trust it and go
-on, or 2 to exit with nothing written. The answer is remembered in
-`~/.config/saddle/trust.json` (or `$XDG_CONFIG_HOME/saddle/`), keyed by the
-repo's path and origin URL, so moving the repo or changing its origin asks
-again. Without a terminal, pass `--trust` (remembered) or set `SADDLE_TRUST=1`
-(this run only). `saddle trust`, `saddle trust status` and `saddle untrust`
-manage the decision. Saddle's own agents never see the question: they run in
-worktrees of a repo you already trusted.
+## 3. Set the config
 
-**Upgrading?** Repos you set up before this existed haven't been trusted yet:
-the first `saddle up` after the upgrade asks once (or run `saddle trust`).
-Without a terminal it refuses and tells you to run `saddle trust`.
+Open `.saddle/config.toml`. Every key is there with its default. The ones
+to set on day one:
 
-Init also writes
-`.saddle/config.toml`, adds `/.saddle/` to `.git/info/exclude`, detects a
-test command (`make check`, `npm run check`, `go test ./...`, `npm test`,
-`cargo test`) and installs the ref guard hooks, which stop anyone but the
-merge train from moving Saddle's branches.
+```toml
+[repo]
+base = "main"
+check = "make check"       # your repo's gate; run before each branch is pushed
 
-Last, init says what it found for the two CLIs Saddle drives:
+[limits]
+workers = 4                # tasks working at once
 
-- **Git provider.** It reads the host of the `origin` remote: GitHub uses
-  `gh`, GitLab uses `glab`. It prints the provider, the CLI, whether it is
-  logged in and the exact install or `auth login --hostname <host>` command.
-  Each provider needs its own CLI: `glab` can't drive a GitHub repo, nor
-  `gh` a GitLab one. With no usable CLI, Saddle runs local-only: agents,
-  claims and the merge train work, but `saddle prs`, publish and auto-merge
-  are off. To override detection, set `[forge]` in `.saddle/config.toml`:
-  `provider = "github" | "gitlab"`, `cli = "gh" | "glab" | "none"` and, for
-  a self-hosted GitLab, `host`.
-- **On GitLab.** Saddle opens stacked merge requests, watches pipelines,
-  auto-merges and posts stack notes through `glab` (#645). A gitlab.com
-  remote, or any host with "gitlab" in its name, is detected; for another
-  self-hosted host set `provider = "gitlab"` and `host` under `[forge]`. Set
-  the project's merge method to "Fast-forward merge" first: Saddle needs
-  linear history. See [GitLab](gitlab.md).
-- **Agent CLIs.** It checks which of `claude`, `codex` and `grok` are
-  installed and logged in. When `claude` can't run but another can, init
-  says so and writes that one as `harness` in `.saddle/config.toml`, unless
-  you already set `harness`. Codex has no hooks, so with it claims are
-  checked only at commit and at `done`, not on each edit. With no agent CLI
-  at all, init prints how to install each one and exits cleanly.
-  A bare `saddle up` makes the same choice for its run when the configured
-  harness can't run, or stops with the install steps when nothing can.
+[route]                    # by the ticket's difficulty; first available wins
+hard       = ["claude:opus", "codex:gpt-5.6-luna"]
+standard   = ["claude:sonnet", "codex:gpt-5.6-luna"]
+mechanical = ["codex:gpt-5.6-luna", "claude:haiku"]
+```
 
-You can skip this step: the first `saddle up` in a trusted repo runs init
-itself, prints what it set up, and only then runs the doctor. Init is safe to
-rerun: it repairs missing hooks or the exclude entry and never overwrites an
-existing `config.toml`.
+- **`[repo] check`**: without it branches are pushed unchecked, and doctor
+  warns.
+- **`[route]`**: name a model for codex (`codex:<model>`). Codex's own
+  default model is refused on some accounts, and a turn that names no model
+  then fails every time. The model names above are examples: use ones your
+  CLIs accept. With no `[route]` at all, any verified provider is used with
+  its CLI's default model.
+- **`[worktree] setup`**: a command run once in each fresh worktree, such as
+  `npm ci`, if your check needs installed dependencies.
+- **`[ci] required`**: set it to `"forge"` if the repo has no CI at all.
+  Otherwise a PR on which no check ever reports waits forever.
+- **`[notify]`**: `desktop = true` or a `webhook` URL, to be told when
+  something needs you.
+
+Saddle reads the file again whenever it changes. A file that does not parse
+keeps the last good config, and `saddle status` shows the error.
 
 ## 4. Run the doctor
 
 ```sh
-saddle doctor          # a table: ok / warn / FAIL, then what to do, grouped
-saddle doctor --fix    # apply every local fix (runs saddle init, keeps config.toml)
-saddle doctor --json   # the same for scripts, with each check's group
+saddle doctor
 ```
 
-After the table, problems are grouped: **Fixed automatically** (by `--fix`),
-**Saddle can fix these** (run `saddle doctor --fix`), **You need to do this**
-(tmux, an agent CLI, GitHub settings) and **Optional** (a missing or logged-out
-gh, which only turns PRs off). Each says in plain words
-what the check is for. Branch protection names the repo's settings URL, the
-boxes to tick and the check names from `.github/workflows/`. Once nothing
-blocks, it shows the next steps. `--fix` asks for trust first, like init.
+It prints each preflight check as `ok`, `warn` or `fail`, with what it found
+and a one-line fix: git, the checkout, `[repo] check`, disk, each agent CLI
+(installed, signed in), `gh` and its scopes, that origin has the base branch
+and accepts a push, and the repo's merge settings. It exits 1 when a check
+fails. Fix what it names and run it again.
 
-It checks the git remote and the repo's default branch (detected, not assumed
-to be `main`), the git provider with its CLI (gh or glab), login and token
-scopes, repo merge settings (merge commits off, squash on), branch
-protection (on GitLab: fast-forward merge, the protected branch and
-"Pipelines must succeed", as [GitLab](gitlab.md) says), `test.cmd`, tmux, claude and which agent CLIs can run, the ref guard
-hooks, that `.saddle/` is ignored, that `state.db` opens and migrates, how
-many stale worktrees and branches `saddle gc` could clean up, and whether
-you trust the repo. It exits
-non-zero when any check fails. Warnings alone exit zero. Fix the failures
-before your first run.
+## 5. Your first task
 
-## 5. Your first epic
+Start the TUI in one terminal:
 
 ```sh
 saddle up
 ```
 
-Then tell the orchestrator in the right-hand chat what to do, e.g.
+Then give saddle work, any of these ways:
 
-> here's an epic: #42, plan it and show me before starting
+- **Type it.** In the chat (key `4`, or `tab`), tell the orchestrator what
+  you want. It writes the task and spawns it. Or from a shell:
 
-You can also plan from the command line: `saddle plan gh:#42` drafts a plan
-under `.saddle/plans/`, and `saddle plan show|edit|approve` reviews it. Once
-you approve, the orchestrator starts one agent per task, each in its own
-worktree and branch with disjoint path claims. Finished agents call `done`.
-The merge train lands their branches one at a time onto `saddle/integration`
-(rebase, run `test.cmd`, fast-forward), and `saddle prs` opens stacked PRs
-against your default branch.
+  ```sh
+  saddle spawn --title "Fix the flaky test" --touches "internal/store/**" \
+      fix TestSnapshot, which fails one run in ten
+  ```
 
-Quitting the TUI leaves agents running. `saddle up` reconnects and
-`saddle down` stops them. Only one `saddle up` runs per repo: a second one
-refuses and names the pid of the first; `saddle up --takeover` stops that
-session and takes its place (the agents keep running).
+- **Approve a ticket.** Put the `saddle:ready` label on an open issue. The
+  label must be applied by someone with write access. Then either
+  `saddle spawn --ticket <number>`, or turn autopilot on and saddle takes
+  approved tickets by itself while slots are free:
 
-**From your phone.** `saddle up --rc` runs the orchestrator as an
-interactive Claude Code session with Remote Control on, shown in the TUI's
-bottom pane. Open "saddle: <repo>" in the Claude mobile app or
-claude.ai/code to steer it, get a push when it needs you, and answer a
-decision card with `1`, `2` or `3`. Without the TUI, run
-`claude --remote-control` in the repo and then `/saddle:orchestrate`. See
-[remote-control.md](remote-control.md#steering-from-the-claude-app-409).
+  ```sh
+  saddle mode autopilot on
+  ```
 
-## Holds and auto-merge
+A ticket's body can carry these lines; all are optional:
 
-**Holds.** Saddle stops work that would go wrong, and always tells you how
-to resume it:
+```
+Difficulty: standard (a well-scoped fix)
+Touches: internal/store/**, docs/GLOSSARY.md
+After: #12
+Needs: images
+```
 
-- `saddle queue hold <task>` keeps a branch out of the merge train without
-  losing its place. `saddle queue release <task>` lets it land.
-- A task whose landing failed twice (conflicts, red tests) is escalated to you
-  as needs-you instead of being retried.
-- When a stack breaks on GitHub, the sentinel flags it. A conflict labels the
-  PRs `needs-human`. `saddle sentinel ack` lifts the freeze and
-  `saddle unstack <task|pr>` drops a layer.
+`Difficulty` picks the route. Tasks whose `Touches` overlap do not run at
+the same time. `After` waits until that issue's task has merged.
 
-**Auto-merge** (`saddle automerge on|off|status`, #152) is off by default.
-When it is on, Saddle merges the bottom PR of a ready stack with the repo's
-allowed method, restacks, and repeats. Ready means required checks passed,
-mergeable, not a draft and not labeled `needs-human`. It never merges on red
-or pending CI and never bypasses branch protection. It stops and tells the
-orchestrator on the first failure. Give your default branch required status
-checks (`saddle doctor` warns when it has none) so auto-merge can tell green
-from red.
+## 6. Watch it land
+
+The board (key `1`) shows each task's state:
+
+| State | Meaning |
+|---|---|
+| `ready` | waiting for a slot, a provider, a task it comes after, or a release |
+| `working` | a turn is running, or saddle is checking and publishing the branch |
+| `blocked` | waiting on an answer, or saddle stopped trying |
+| `pr_open` | published; waiting on checks, a review, or its turn to merge |
+| `merged` | on main. The only state that counts as done |
+| `closed` | ended without merging |
+
+When the worker finishes, saddle runs your check, rebases the branch onto
+main, validates the PR against the repo's rules, pushes and opens the PR.
+With automerge on (the default) it asks GitHub to merge when the repo's
+rules are met. If CI goes red or the PR conflicts, the same task fixes it on
+the same branch. You do not rebase, retarget or merge.
+
+`saddle logs -f <task>` follows a task's turn. `saddle attach <task>` opens
+the real agent CLI on its session if you want to look or type.
+
+## 7. When it needs you
+
+Key `3` in the TUI, or `saddle status`:
+
+- a **question**: `saddle answer <id> <answer>`;
+- a **PR that needs a review**: review it on GitHub;
+- a task that is **`blocked: gave_up`** or **`blocked: turn_failed`**:
+  `saddle logs <task>`, then `saddle retry <task>` or `saddle kill <task>`.
+
+To have PRs wait for you instead of merging: `saddle mode automerge off`,
+or `saddle hold <task>` for one task (`saddle release <task>` undoes it).
+
+## 8. Stopping
+
+- `saddle mode pause on`: no new turn starts; running ones finish.
+- `saddle down`: stop the engine. Add `--turns` to stop running turns too.
+- Quitting `saddle up` stops nothing: work continues.
+
+State is `.saddle/state.db`. Any process can crash; the next command starts
+the engine again and it carries on from the database.
+
+## Optional
+
+- **Your own session as the orchestrator**: `saddle connect claude` (or
+  `codex`, `grok`) writes an MCP entry and a skill into the repo;
+  `saddle connect --remove claude` takes them out.
+- **Loops**: `saddle loop add "look at the open PRs and fix what is red"
+  --every 30m --until main-green` puts a prompt in the orchestrator's inbox
+  on a schedule.
+- **Infinite mode**: `saddle mode infinite on` wakes the orchestrator to
+  find and file more work when autopilot runs dry. Set a budget first:
+  `saddle mode budget.tasks 20`, or `[budget]` in the config.
+- **Triage**: `saddle auth jev < key.txt` stores a key for Jev, a cheap
+  model that decides whether a worker's question needs you at once.
+- **Usage**: `saddle usage --since 5h` prints tokens and cost per task and
+  provider.

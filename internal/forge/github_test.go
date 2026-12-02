@@ -2,439 +2,372 @@ package forge
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"flag"
+	"fmt"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/brandonapol/saddle/internal/config"
 )
 
-// fakeGH records gh's args and answers each call with the next reply.
-type fakeGH struct {
-	calls   [][]string
-	replies []string
-	err     error
+var update = flag.Bool("update", false, "rewrite testdata/gh_transcript.txt")
+
+// gh stands in for the gh binary: it records each argv and answers from the
+// recorded output under testdata.
+type gh struct {
+	t     *testing.T
+	calls [][]string
+	files map[string]string // overrides: a marker in the argv -> testdata file
+	fail  map[string]error  // a marker in the argv -> the error gh ends with
 }
 
-func (f *fakeGH) run(_ context.Context, args ...string) (string, error) {
-	f.calls = append(f.calls, args)
-	if f.err != nil {
-		return "", f.err
+func (g *gh) run(_ context.Context, dir string, args ...string) ([]byte, error) {
+	g.calls = append(g.calls, args)
+	if dir != "/repo" {
+		g.t.Errorf("gh ran in %q, want /repo", dir)
 	}
-	if len(f.replies) == 0 {
-		return "", nil
-	}
-	r := f.replies[0]
-	f.replies = f.replies[1:]
-	return r, nil
-}
-
-func (f *fakeGH) github() *GitHub { return &GitHub{Run: f.run} }
-
-func (f *fakeGH) want(t *testing.T, want ...string) {
-	t.Helper()
-	var got []string
-	for _, c := range f.calls {
-		got = append(got, strings.Join(c, " "))
-	}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("gh calls:\n got %q\nwant %q", got, want)
-	}
-}
-
-// TestGitHubPRArgs pins each PR operation to the gh call saddle made before
-// the forge layer, so GitHub behaviour doesn't change.
-func TestGitHubPRArgs(t *testing.T) {
-	ctx := context.Background()
-	f := &fakeGH{replies: []string{"Creating pull request…\nhttps://github.com/o/r/pull/7"}}
-	g := f.github()
-	url, err := g.CreatePR(ctx, NewPR{Base: "main", Head: "b", Title: "T", Body: "B", Draft: true})
-	if err != nil || url != "https://github.com/o/r/pull/7" {
-		t.Fatalf("CreatePR = %q, %v", url, err)
-	}
-	_ = g.SetPRBase(ctx, "u", "main")
-	_ = g.SetPRBody(ctx, "u", "body")
-	_ = g.ClosePR(ctx, "u")
-	_ = g.AddComment(ctx, "u", "hi")
-	_ = g.EditComment(ctx, "IC_1", "new")
-	_ = g.AddLabel(ctx, "u", "saddle:needs-human")
-	_ = g.EnsureLabel(ctx, Label{Name: "l", Description: "d"})
-	_ = g.EnsureLabel(ctx, Label{Name: "l", Color: "D93F0B", Description: "d"})
-	_ = g.RerunFailed(ctx, "42")
-	_ = g.AuthStatus(ctx)
-	f.want(t,
-		"pr create --base main --head b --title T --body B --draft",
-		"pr edit u --base main",
-		"pr edit u --body body",
-		"pr close u",
-		"pr comment u --body hi",
-		"api graphql -f query=mutation($id: ID!, $body: String!) { updateIssueComment(input: {id: $id, body: $body}) { issueComment { id } } } -f id=IC_1 -f body=new",
-		"pr edit u --add-label saddle:needs-human",
-		"label create l --force --description d",
-		"label create l --color D93F0B --force --description d",
-		"run rerun 42 --failed",
-		"auth status",
-	)
-}
-
-func TestGitHubPRRead(t *testing.T) {
-	ctx := context.Background()
-	f := &fakeGH{replies: []string{
-		`{"state":"OPEN","mergeable":"CONFLICTING","baseRefName":"main"}`,
-		`{"state":"MERGED","baseRefName":"main","headRefOid":"abc"}`,
-		`{"body":"hello"}`,
-		`[{"body":"Closes #3"},{"body":"x"}]`,
-		`{"comments":[{"id":"IC_1","body":"one"}]}`,
-	}}
-	g := f.github()
-	pr, err := g.PR(ctx, "u", PRState|PRMergeable|PRBase)
-	if err != nil || !reflect.DeepEqual(pr, PR{State: StateOpen, Mergeable: Conflicting, Base: "main"}) {
-		t.Fatalf("PR = %+v, %v", pr, err)
-	}
-	pr, _ = g.PR(ctx, "u", PRState|PRBase|PRHead)
-	if !reflect.DeepEqual(pr, PR{State: StateMerged, Base: "main", HeadSHA: "abc"}) {
-		t.Fatalf("PR head = %+v", pr)
-	}
-	pr, _ = g.PR(ctx, "u", PRBody)
-	if pr.Body != "hello" {
-		t.Fatalf("PR body = %+v", pr)
-	}
-	prs, _ := g.ListPRs(ctx, PRQuery{State: "open", Limit: 200}, PRBody)
-	if len(prs) != 2 || prs[0].Body != "Closes #3" {
-		t.Fatalf("ListPRs = %+v", prs)
-	}
-	cs, _ := g.Comments(ctx, "u")
-	if !reflect.DeepEqual(cs, []Comment{{ID: "IC_1", Body: "one"}}) {
-		t.Fatalf("Comments = %+v", cs)
-	}
-	f.want(t,
-		"pr view u --json state,mergeable,baseRefName",
-		"pr view u --json state,baseRefName,headRefOid",
-		"pr view u --json body",
-		"pr list --state open --limit 200 --json body",
-		"pr view u --json comments",
-	)
-}
-
-func TestGitHubIssues(t *testing.T) {
-	ctx := context.Background()
-	f := &fakeGH{replies: []string{
-		`{"number":5,"title":"T","state":"OPEN","body":"B","url":"https://github.com/o/r/issues/5","labels":[{"name":"bug"}]}`,
-		`[{"number":6,"title":"S","state":"OPEN","body":"b"}]`,
-		`[{"number":7,"title":"L","body":"x","createdAt":"2026-01-02T03:04:05Z"}]`,
-		"https://github.com/o/r/issues/9",
-	}}
-	g := f.github()
-	is, err := g.Issue(ctx, "o/r", 5, IssueNumber|IssueTitle|IssueState|IssueBody|IssueURL|IssueLabels)
-	if err != nil || is.Number != 5 || !reflect.DeepEqual(is.Labels, []string{"bug"}) {
-		t.Fatalf("Issue = %+v, %v", is, err)
-	}
-	subs, _ := g.SubIssues(ctx, "o/r", 5)
-	if len(subs) != 1 || subs[0].Number != 6 {
-		t.Fatalf("SubIssues = %+v", subs)
-	}
-	list, _ := g.ListIssues(ctx, IssueQuery{Label: "ready", State: "open", Limit: 200}, IssueNumber|IssueTitle|IssueBody|IssueCreated)
-	if len(list) != 1 || !list[0].Created.Equal(time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)) {
-		t.Fatalf("ListIssues = %+v", list)
-	}
-	created, _ := g.CreateIssue(ctx, NewIssue{Title: "t", Body: "b", Labels: []string{"x", "y"}})
-	if created.Number != 9 || created.URL != "https://github.com/o/r/issues/9" || created.State != StateOpen {
-		t.Fatalf("CreateIssue = %+v", created)
-	}
-	_ = g.CommentIssue(ctx, 9, "c")
-	_ = g.EditIssueBody(ctx, 9, "e")
-	_ = g.CloseIssue(ctx, 9, "done")
-	_ = g.ReopenIssue(ctx, 9)
-	_, _ = g.Issue(ctx, "", 9, IssueState)
-	f.want(t,
-		"issue view 5 -R o/r --json number,title,state,body,url,labels",
-		"api repos/o/r/issues/5/sub_issues --jq [.[] | {number, title, state, body}]",
-		"issue list --label ready --state open --limit 200 --json number,title,body,createdAt",
-		"issue create --title t --body b --label x --label y",
-		"issue comment 9 --body c",
-		"issue edit 9 --body e",
-		"issue close 9 --comment done",
-		"issue reopen 9",
-		"issue view 9 --json state",
-	)
-}
-
-func TestGitHubMergeSettings(t *testing.T) {
-	f := &fakeGH{replies: []string{
-		`{"full_name":"o/r","html_url":"https://github.com/o/r","allow_merge_commit":false,"allow_squash_merge":true,"allow_rebase_merge":false}`,
-		`{"full_name":"o/r"}`,
-	}}
-	g := f.github()
-	s, err := g.MergeSettings(context.Background())
-	if err != nil || s != (MergeSettings{Repo: "o/r", URL: "https://github.com/o/r", Squash: true}) {
-		t.Fatalf("MergeSettings = %+v, %v", s, err)
-	}
-	if _, err := g.MergeSettings(context.Background()); err == nil || !strings.Contains(err.Error(), "admin or push access") {
-		t.Fatalf("MergeSettings without access = %v, want the access error", err)
-	}
-	f.want(t, "api repos/{owner}/{repo}", "api repos/{owner}/{repo}")
-}
-
-func TestGitHubPassesErrorsThrough(t *testing.T) {
-	boom := errors.New("gh pr view: exit status 1: no pull requests found")
-	g := (&fakeGH{err: boom}).github()
-	if _, err := g.PR(context.Background(), "u", PRState); !errors.Is(err, boom) {
-		t.Fatalf("PR error = %v, want gh's", err)
-	}
-	if _, err := g.SubIssues(context.Background(), "", 1); !errors.Is(err, boom) {
-		t.Fatalf("SubIssues error = %v, want gh's", err)
-	}
-}
-
-func TestNewSelectsByConfig(t *testing.T) {
-	for _, tc := range []struct {
-		fc       config.Forge
-		provider string
-	}{
-		{config.Forge{}, config.ForgeGitHub},
-		{config.Forge{Provider: config.ForgeGitHub, CLI: config.ForgeGH}, config.ForgeGitHub},
-		{config.Forge{Provider: config.ForgeGitLab}, config.ForgeGitLab},
-		{config.Forge{CLI: config.ForgeGlab}, config.ForgeGitLab},
-		{config.Forge{CLI: config.ForgeNone}, ""},
-	} {
-		f := New(tc.fc, t.TempDir())
-		_, github := f.(*GitHub)
-		_, gitlab := f.(*GitLab)
-		if github != (tc.provider == config.ForgeGitHub) || gitlab != (tc.provider == config.ForgeGitLab) || f.Provider() != tc.provider {
-			t.Errorf("New(%+v) = %T provider %q, want provider %q", tc.fc, f, f.Provider(), tc.provider)
-		}
-		if tc.provider != "" {
-			continue
-		}
-		if _, err := f.CreatePR(context.Background(), NewPR{}); !errors.Is(err, ErrUnsupported) {
-			t.Errorf("New(%+v).CreatePR = %v, want ErrUnsupported", tc.fc, err)
+	argv := strings.Join(args, " ")
+	for marker, err := range g.fail {
+		if strings.Contains(argv, marker) {
+			return nil, err
 		}
 	}
+	answers := []struct{ marker, file string }{
+		{"pullRequests(", "open_prs.json"}, {"pullRequest(", "pr.json"}, {"issues(", "issues.json"},
+		{"issue(", "issue.json"}, {"defaultBranchRef", "repo.json"}, {"rules/branches/", "rules_main.json"},
+	}
+	for _, a := range answers {
+		if strings.Contains(argv, a.marker) {
+			file := a.file
+			if f, ok := g.files[a.marker]; ok {
+				file = f
+			}
+			out, err := os.ReadFile(filepath.Join("testdata", file))
+			if err != nil {
+				g.t.Fatal(err)
+			}
+			return out, nil
+		}
+	}
+	switch {
+	case strings.HasPrefix(argv, "pr create"):
+		return []byte("Creating pull request for saddle/t14 into main\nhttps://github.com/brandonapol/saddle/pull/1002\n"), nil
+	case strings.Contains(argv, "/permission"):
+		return []byte("admin\n"), nil
+	case strings.HasPrefix(argv, "run view"):
+		return []byte("lint\tRun make check\t0123456789 FAIL: TestX\n"), nil
+	}
+	return nil, nil
 }
 
-// TestGitHubWatcherArgs pins the operations the CI watcher, sweeper,
-// auto-merge, sentinel and planner use to the gh calls they made themselves
-// before #647.
-func TestGitHubWatcherArgs(t *testing.T) {
-	ctx := context.Background()
-	f := &fakeGH{replies: []string{
-		`[{"number":4,"title":"T","headRefName":"saddle/t1","headRefOid":"abc","baseRefName":"main","isDraft":true,
-		  "mergeable":"MERGEABLE","labels":[{"name":"l"}],"files":[{"path":"a.go"}],
-		  "statusCheckRollup":[{"__typename":"CheckRun","name":"test","workflowName":"CI","status":"COMPLETED","conclusion":"FAILURE","startedAt":"2026-01-01T00:00:00Z"},
-		                       {"__typename":"StatusContext","context":"ext","state":"PENDING"}]}]`,
-		`[{"number":3}]`,
-		`{"url":"u","state":"OPEN","mergeStateStatus":"CLEAN","headRefName":"saddle/t1"}`,
-		"",
-		"",
-		"",
-		"7\n8\n",
-		"9008",
-		"",
-		"https://github.com/o/r/issues/12",
-	}}
-	g := f.github()
-	g.facts = noStacks()
-	all := PRNumber | PRTitle | PRHeadBranch | PRHead | PRBase | PRDraft | PRMergeable | PRLabels | PRFiles | PRChecks
-	prs, err := g.ListPRs(ctx, PRQuery{State: "open", Limit: 200}, all)
-	want := PR{Number: 4, Title: "T", Head: "saddle/t1", HeadSHA: "abc", Base: "main", Draft: true, Mergeable: Mergeable,
-		Labels: []string{"l"}, Files: []string{"a.go"}, Checks: []CheckRun{
-			{Kind: KindJob, Name: "test", Workflow: "CI", Status: "COMPLETED", Conclusion: "FAILURE", StartedAt: "2026-01-01T00:00:00Z"},
-			{Kind: KindStatus, Context: "ext", State: "PENDING"}}}
-	if err != nil || len(prs) != 1 || !reflect.DeepEqual(prs[0], want) {
-		t.Fatalf("ListPRs = %+v, %v\nwant %+v", prs, err, want)
-	}
-	merged, _ := g.ListPRs(ctx, PRQuery{State: "merged", Head: "saddle/t0", Limit: 1}, PRNumber)
-	if len(merged) != 1 || merged[0].Number != 3 {
-		t.Fatalf("merged = %+v", merged)
-	}
-	pr, _ := g.PR(ctx, "u", PRURL|PRState|PRDraft|PRMergeable|PRMergeState|PRBase|PRHeadBranch|PRHead|PRLabels|PRChecks)
-	if pr.MergeState != "CLEAN" || pr.Head != "saddle/t1" || pr.URL != "u" {
-		t.Fatalf("PR = %+v", pr)
-	}
-	_ = g.MergePR(ctx, "u", "rebase", "abc")
-	_ = g.MergePR(ctx, "4", "squash", "")
-	_ = g.RemoveLabel(ctx, "u", "saddle:ci-red")
-	ns, _ := g.SubIssueNumbers(ctx, "o/r", 5)
-	if !reflect.DeepEqual(ns, []int{7, 8}) {
-		t.Fatalf("SubIssueNumbers = %v", ns)
-	}
-	if err := g.AddSubIssue(ctx, "", 5, 8); err != nil {
-		t.Fatal(err)
-	}
-	is, _ := g.CreateIssue(ctx, NewIssue{Repo: "o/r", Title: "T", Body: "B"})
-	if is.Number != 12 {
-		t.Fatalf("CreateIssue = %+v", is)
-	}
-	f.want(t,
-		"pr list --state open --limit 200 --json number,title,isDraft,mergeable,baseRefName,headRefName,headRefOid,labels,files,statusCheckRollup",
-		"pr list --state merged --head saddle/t0 --limit 1 --json number",
-		"pr view u --json url,state,isDraft,mergeable,mergeStateStatus,baseRefName,headRefName,headRefOid,labels,statusCheckRollup",
-		"pr merge u --rebase --match-head-commit abc",
-		"pr merge 4 --squash",
-		"pr edit u --remove-label saddle:ci-red",
-		"api repos/o/r/issues/5/sub_issues --paginate --jq .[].number",
-		"api repos/{owner}/{repo}/issues/8 --jq .id",
-		"api repos/{owner}/{repo}/issues/5/sub_issues -X POST -F sub_issue_id=9008",
-		"issue create --title T --body B -R o/r",
-	)
+func newGH(t *testing.T) (*GitHub, *gh) {
+	fake := &gh{t: t, files: map[string]string{}, fail: map[string]error{}}
+	return NewGitHub("/repo", "saddle/", fake.run), fake
 }
 
-// TestGitHubChecksAndLogs covers gh pr checks printing JSON while exiting
-// non-zero, no checks, and failed-job logs.
-func TestGitHubChecksAndLogs(t *testing.T) {
-	ctx := context.Background()
-	var calls []string
-	reply := map[string]struct {
-		out string
-		err error
-	}{
-		"pr checks 7 --json name,workflow,bucket,link": {`[{"name":"test","workflow":"CI","bucket":"fail","link":"https://github.com/o/r/actions/runs/11/job/22"}]`, errors.New("exit status 8")},
-		"pr checks 8 --json name,workflow,bucket,link": {"", errors.New("gh pr checks: no checks reported on the 'x' branch")},
-		"pr checks 9 --json name,workflow,bucket,link": {"", errors.New("gh pr checks: boom")},
-		"run view --job 22 --log-failed":               {"test\tRun go test\t2026-01-01T00:00:00.1Z --- FAIL: TestX\ntest\tRun go test\t2026-01-01T00:00:00.2Z FAIL", errors.New("exit status 1")},
-		"run view --job 23 --log-failed":               {"", errors.New("gh run view: HTTP 410")},
-	}
-	g := &GitHub{Run: func(_ context.Context, args ...string) (string, error) {
-		c := strings.Join(args, " ")
-		calls = append(calls, c)
-		return reply[c].out, reply[c].err
-	}}
-	cs, err := g.Checks(ctx, "7")
-	if err != nil || !reflect.DeepEqual(cs, []CICheck{{Name: "test", Workflow: "CI", Bucket: "fail", Link: "https://github.com/o/r/actions/runs/11/job/22"}}) {
-		t.Fatalf("Checks(7) = %+v, %v", cs, err)
-	}
-	if cs, err := g.Checks(ctx, "8"); err != nil || cs != nil {
-		t.Fatalf("Checks(8) = %+v, %v; want none", cs, err)
-	}
-	if _, err := g.Checks(ctx, "9"); err == nil {
-		t.Fatal("Checks(9): want the gh error")
-	}
-	l, err := g.FailedLog(ctx, cs[0].Link, 1)
-	if err != nil || l != (JobLog{Run: "https://github.com/o/r/actions/runs/11", Step: "Run go test", Tail: "FAIL"}) {
-		t.Fatalf("FailedLog = %+v, %v", l, err)
-	}
-	l, err = g.FailedLog(ctx, "https://github.com/o/r/actions/runs/11/attempts/2/job/23", 40)
-	if err == nil || l.Run != "https://github.com/o/r/actions/runs/11" {
-		t.Fatalf("FailedLog(no log) = %+v, %v", l, err)
-	}
-	if l, err := g.FailedLog(ctx, "https://ci.example.com/x", 40); err != nil || l != (JobLog{Run: "https://ci.example.com/x"}) {
-		t.Fatalf("FailedLog(not a job) = %+v, %v", l, err)
-	}
-	want := []string{
-		"pr checks 7 --json name,workflow,bucket,link",
-		"pr checks 8 --json name,workflow,bucket,link",
-		"pr checks 9 --json name,workflow,bucket,link",
-		"run view --job 22 --log-failed",
-		"run view --job 23 --log-failed",
-	}
-	if !reflect.DeepEqual(calls, want) {
-		t.Fatalf("calls = %q\nwant %q", calls, want)
-	}
-}
+var ctx = context.Background()
 
-func TestGitHubMergedPRs(t *testing.T) {
-	f := &fakeGH{replies: []string{`[{"number": 7, "title": "Release workflow", "labels": [{"name": "enhancement"}], "mergedAt": "2026-10-03T00:00:00Z"}]`}}
-	prs, err := ReadMergedPRs(context.Background(), f.github(), "main", 1000)
+func TestOpenPRsDecodesEveryPageFromOneProcess(t *testing.T) {
+	g, fake := newGH(t)
+	prs, err := g.OpenPRs(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.want(t, "pr list --state merged --base main --limit 1000 --json number,title,labels,mergedAt")
-	want := []MergedPR{{Number: 7, Title: "Release workflow", Labels: []string{"enhancement"}, MergedAt: time.Date(2026, 10, 3, 0, 0, 0, 0, time.UTC)}}
-	if !reflect.DeepEqual(prs, want) {
-		t.Fatalf("MergedPRs = %+v, want %+v", prs, want)
+	if len(fake.calls) != 1 {
+		t.Fatalf("OpenPRs ran gh %d times, want 1", len(fake.calls))
 	}
-}
-
-// TestGitHubOpenPRs is one GraphQL query per page of open PRs and their
-// check rollup (#711). A page that says it has another is followed; the
-// rollup is the same checks a single PR read returns.
-func TestGitHubOpenPRs(t *testing.T) {
-	ctx := context.Background()
-	f := &fakeGH{replies: []string{
-		`{"data":{"repository":{"pullRequests":{"pageInfo":{"hasNextPage":true,"endCursor":"c1"},"nodes":[` +
-			`{"number":4,"url":"https://github.com/o/r/pull/4","state":"OPEN","isDraft":true,"mergeable":"MERGEABLE","mergeStateStatus":"CLEAN","baseRefName":"main","headRefName":"saddle/t1","headRefOid":"abc",` +
-			`"labels":{"nodes":[{"name":"needs-human"}]},` +
-			`"statusCheckRollup":{"contexts":{"nodes":[` +
-			`{"__typename":"CheckRun","name":"test","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-01-01T00:00:00Z","checkSuite":{"workflowRun":{"workflow":{"name":"CI"}}}},` +
-			`{"__typename":"StatusContext","context":"ext","state":"PENDING"}` +
-			`]}}}` +
-			`]}}}}`,
-		`{"data":{"repository":{"pullRequests":{"pageInfo":{"hasNextPage":false,"endCursor":""},"nodes":[` +
-			`{"number":5,"url":"https://github.com/o/r/pull/5","state":"OPEN","isDraft":false,"mergeable":"CONFLICTING","mergeStateStatus":"DIRTY","baseRefName":"main","headRefName":"saddle/t2","headRefOid":"def","labels":{"nodes":[]},"statusCheckRollup":null}` +
-			`]}}}}`,
-	}}
-	prs, err := f.github().OpenPRs(ctx)
+	// #694 is open but not on a saddle branch.
 	want := []PR{
-		{Number: 4, URL: "https://github.com/o/r/pull/4", State: StateOpen, Draft: true, Mergeable: Mergeable, MergeState: "CLEAN",
-			Base: "main", Head: "saddle/t1", HeadSHA: "abc", Labels: []string{"needs-human"}, Checks: []CheckRun{
-				{Kind: KindJob, Name: "test", Workflow: "CI", Status: "COMPLETED", Conclusion: "SUCCESS", StartedAt: "2026-01-01T00:00:00Z"},
-				{Kind: KindStatus, Context: "ext", State: "PENDING"}}},
-		{Number: 5, URL: "https://github.com/o/r/pull/5", State: StateOpen, Mergeable: Conflicting, MergeState: "DIRTY",
-			Base: "main", Head: "saddle/t2", HeadSHA: "def"},
+		{Number: 318, Title: "docs: link remote-control follow-up issues (#308-#317)", Body: "## Summary\n\nLinks the follow-ups.",
+			URL: "https://github.com/brandonapol/saddle/pull/318", State: Open, Head: "saddle/file-remote-control-follow-up-ti",
+			HeadSHA: "ba4b4cbb1459ab26f0d9649f872ca73d6b2bdbab", Base: "main", Mergeable: Conflicting,
+			Checks: []Check{
+				{Name: "lint", State: Passed, URL: "https://github.com/brandonapol/saddle/actions/runs/39126665776/job/117673365124"},
+				{Name: "test (race shard 1/3)", State: Failed, URL: "https://github.com/brandonapol/saddle/actions/runs/39126665776/job/117673365375"},
+			}},
+		{Number: 1001, Title: "v2: example", Body: "Closes #966", URL: "https://github.com/brandonapol/saddle/pull/1001", State: Open,
+			Head: "saddle/t14", HeadSHA: "c6b7259f5a4a9f088b7642166ccb4d3c4822cfb9", Base: "main", Labels: []string{"enhancement", "needs-human"},
+			Mergeable: MergeClean, Behind: true, Review: Approved, AutoMerge: true, InQueue: true,
+			Checks: []Check{
+				{Name: "lint", State: Passed, Required: true, URL: "https://github.com/brandonapol/saddle/actions/runs/46639613214/job/142615018569"},
+				{Name: "v2", State: Pending, Required: true, URL: "https://github.com/brandonapol/saddle/actions/runs/46639613214/job/142615018169"},
+				{Name: "coverage", State: Skipped, URL: "https://github.com/brandonapol/saddle/actions/runs/46639613214/job/142619608679"},
+				{Name: "deploy/preview", State: Pending, URL: "https://example.com/preview"},
+				{Name: "legacy-ci", State: Failed, URL: "https://example.com/ci"},
+			}},
 	}
-	if err != nil || !reflect.DeepEqual(prs, want) {
-		t.Fatalf("OpenPRs = %+v, %v\nwant %+v", prs, err, want)
+	if !reflect.DeepEqual(prs, want) {
+		t.Errorf("OpenPRs:\n got %+v\nwant %+v", prs, want)
 	}
-	f.want(t,
-		"api graphql -f query="+openPRsQuery+" -F owner={owner} -F name={repo}",
-		"api graphql -f query="+openPRsQuery+" -F owner={owner} -F name={repo} -f endCursor=c1",
-	)
-
-	boom := errors.New("gh api graphql: HTTP 502")
-	if _, err := (&GitHub{Run: func(context.Context, ...string) (string, error) { return "", boom }}).OpenPRs(ctx); !errors.Is(err, boom) {
-		t.Fatalf("OpenPRs error = %v, want gh's", err)
+	// Required checks alone: the failed legacy-ci is not required.
+	if got := Rollup(prs[1].Checks, true); got != Pending {
+		t.Errorf("required rollup = %s, want pending", got)
 	}
-	bad := &fakeGH{replies: []string{`{"errors":[{"message":"Something went wrong"}]}`}}
-	if _, err := bad.github().OpenPRs(ctx); err == nil || !strings.Contains(err.Error(), "Something went wrong") {
-		t.Fatalf("OpenPRs graphql error = %v", err)
+	if got := Rollup(prs[1].Checks, false); got != Failed {
+		t.Errorf("full rollup = %s, want failed", got)
 	}
-	if _, err := (Unsupported{Reason: "local-only"}).OpenPRs(ctx); !errors.Is(err, ErrUnsupported) {
-		t.Fatalf("unsupported OpenPRs = %v, want ErrUnsupported", err)
-	}
-}
-
-// Listing merged PRs is optional: GitLab and a local-only forge refuse it
-// with ErrUnsupported, which saddle changelog turns into a clear message.
-func TestReadMergedPRsUnsupported(t *testing.T) {
-	for _, f := range []Forge{&GitLab{}, Unsupported{Reason: "local-only"}} {
-		if _, err := ReadMergedPRs(context.Background(), f, "main", 10); !errors.Is(err, ErrUnsupported) {
-			t.Fatalf("%T: err = %v, want ErrUnsupported", f, err)
-		}
+	// The reading is the last page's: 400 of 5000 is under a tenth.
+	rate := g.Rate()
+	if rate.Limit != 5000 || rate.Remaining != 400 || !rate.Reset.Equal(time.Date(2026, 12, 1, 13, 10, 35, 0, time.UTC)) || !rate.Low() {
+		t.Errorf("rate = %+v, low %v", rate, rate.Low())
 	}
 }
 
-// #807: the REST list keeps maintainers' issues and drops PRs and outsiders.
-func TestGitHubUnassignedIssues(t *testing.T) {
-	f := &fakeGH{replies: []string{`[
- {"number":1,"title":"mine","body":"b","created_at":"2026-01-02T03:04:05Z","author_association":"OWNER","labels":[{"name":"bug"}]},
- {"number":2,"title":"collab","author_association":"COLLABORATOR"},
- {"number":3,"title":"drive-by","author_association":"NONE"},
- {"number":4,"title":"a PR","author_association":"MEMBER","pull_request":{"url":"x"}},
- {"number":5,"title":"first timer","author_association":"FIRST_TIME_CONTRIBUTOR"}]`}}
-	is, err := f.github().UnassignedIssues(context.Background())
+// The ticket's bar: 50 open PRs cost one gh process.
+func TestOpenPRsForFiftyPRsIsOneProcess(t *testing.T) {
+	var page struct {
+		Data struct {
+			Repository struct {
+				PullRequests struct {
+					Nodes []map[string]any `json:"nodes"`
+				} `json:"pullRequests"`
+			} `json:"repository"`
+		} `json:"data"`
+	}
+	for i := 1; i <= 50; i++ {
+		page.Data.Repository.PullRequests.Nodes = append(page.Data.Repository.PullRequests.Nodes,
+			map[string]any{"number": i, "state": "OPEN", "headRefName": fmt.Sprintf("saddle/t%d", i)})
+	}
+	out, err := json.Marshal(page)
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.want(t, "api repos/{owner}/{repo}/issues?state=open&assignee=none&per_page=100")
-	if len(is) != 2 || is[0].Number != 1 || is[1].Number != 2 {
-		t.Fatalf("issues = %+v", is)
-	}
-	if is[0].Title != "mine" || is[0].Body != "b" || !reflect.DeepEqual(is[0].Labels, []string{"bug"}) ||
-		!is[0].Created.Equal(time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)) {
-		t.Errorf("mapped = %+v", is[0])
-	}
-	if _, err := (&fakeGH{replies: []string{"nope"}}).github().UnassignedIssues(context.Background()); err == nil {
-		t.Error("bad JSON parsed")
+	processes := 0
+	g := NewGitHub("/repo", "saddle/", func(context.Context, string, ...string) ([]byte, error) {
+		processes++
+		return out, nil
+	})
+	prs, err := g.OpenPRs(ctx)
+	if err != nil || len(prs) != 50 || processes != 1 {
+		t.Fatalf("got %d PRs from %d gh processes, err %v; want 50 from 1", len(prs), processes, err)
 	}
 }
 
-// #807: labelling an issue is `gh issue edit`, not `gh pr edit`.
-func TestGitHubAddIssueLabelArgs(t *testing.T) {
-	f := &fakeGH{}
-	if err := f.github().AddIssueLabel(context.Background(), 12, "needs-human"); err != nil {
+func TestPRReadsAMergedPR(t *testing.T) {
+	g, _ := newGH(t)
+	pr, err := g.PR(ctx, 990)
+	if err != nil {
 		t.Fatal(err)
 	}
-	f.want(t, "issue edit 12 --add-label needs-human")
+	if pr.Number != 990 || pr.State != Merged || pr.Head != "v2-core" || pr.Mergeable != MergeUnknown || pr.Review != ReviewNone || len(pr.Checks) != 2 {
+		t.Errorf("PR = %+v", pr)
+	}
+}
+
+// Auth reads the token's scopes from the headers of one request.
+func TestAuthReadsTheTokensScopes(t *testing.T) {
+	answer := func(out string, err error) Runner {
+		return func(_ context.Context, _ string, args ...string) ([]byte, error) {
+			if strings.Join(args, " ") != "api -i user" {
+				t.Errorf("gh ran with %q", args)
+			}
+			return []byte(out), err
+		}
+	}
+	scopes, known, err := Auth(ctx, answer("HTTP/2.0 200 OK\r\nX-Oauth-Scopes: gist, read:org, repo, workflow\r\nX-Github-Request-Id: 1\r\n\r\n{\"login\":\"octocat\"}\n", nil), "/repo")
+	if err != nil || !known || !reflect.DeepEqual(scopes, []string{"gist", "read:org", "repo", "workflow"}) {
+		t.Errorf("scopes = %q, known %v, err %v", scopes, known, err)
+	}
+	// A fine-grained token sends no such header; a classic one with no scopes sends an empty one.
+	if scopes, known, err = Auth(ctx, answer("HTTP/2.0 200 OK\r\n\r\n{}\n", nil), "/repo"); err != nil || known || scopes != nil {
+		t.Errorf("no header: scopes = %q, known %v, err %v", scopes, known, err)
+	}
+	if scopes, known, err = Auth(ctx, answer("HTTP/2.0 200 OK\r\nx-oauth-scopes: \r\n\r\n{}\n", nil), "/repo"); err != nil || !known || len(scopes) != 0 {
+		t.Errorf("an empty header: scopes = %q, known %v, err %v", scopes, known, err)
+	}
+	signedOut := errors.New("gh api -i: exit status 4: To get started with GitHub CLI, please run: gh auth login")
+	if _, known, err = Auth(ctx, answer("", signedOut), "/repo"); !errors.Is(err, signedOut) || known {
+		t.Errorf("signed out: known %v, err %v", known, err)
+	}
+}
+
+func TestRepoSettingsAndBaseChecks(t *testing.T) {
+	g, fake := newGH(t)
+	s, err := g.RepoSettings(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := Settings{Base: "main", Methods: []Method{Squash, Rebase}, AutoMerge: true, SquashTitle: "commit_or_pr_title",
+		SquashMessage: "commit_messages", Protected: true, RequiredChecks: []string{"lint", "v2"}, UpToDate: true, Reviews: 1, SignedCommits: true}
+	if !reflect.DeepEqual(s, want) {
+		t.Errorf("settings:\n got %+v\nwant %+v", s, want)
+	}
+	checks, err := g.BaseChecks(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// coverage is red on base but not required, so base's required checks pass.
+	if len(checks) != 3 || !checks[0].Required || checks[2].Required || Rollup(checks, true) != Passed || Rollup(checks, false) != Failed {
+		t.Errorf("base checks = %+v", checks)
+	}
+
+	fake.files["defaultBranchRef"] = "repo_unprotected.json"
+	s, err = g.RepoSettings(ctx)
+	if err != nil || s.Protected || s.RequiredChecks != nil || s.UpToDate || s.MergeQueue {
+		t.Errorf("unprotected settings = %+v, err %v", s, err)
+	}
+}
+
+func TestIssuesAndTimeline(t *testing.T) {
+	g, _ := newGH(t)
+	issues, err := g.Issues(ctx, "area:merge")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(issues) != 2 || issues[0].Number != 27 || !issues[0].Open || issues[0].Author != "brandonapol" || issues[0].Editor != "" ||
+		issues[1].Editor != "octocat" || !reflect.DeepEqual(issues[1].Labels, []string{"enhancement", "area:merge"}) {
+		t.Errorf("issues = %+v", issues)
+	}
+	issue, err := g.Issue(ctx, 966)
+	if err != nil || issue.Number != 966 || issue.Body != "Part of #955." || !issue.Open {
+		t.Errorf("issue = %+v, err %v", issue, err)
+	}
+	events, err := g.IssueTimeline(ctx, 966)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []LabelEvent{
+		{Label: "enhancement", Actor: "brandonapol", Added: true, At: time.Date(2026, 11, 23, 21, 49, 20, 0, time.UTC)},
+		{Label: "area:merge", Actor: "brandonapol", Added: true, At: time.Date(2026, 11, 23, 21, 49, 21, 0, time.UTC)},
+		{Label: "saddle:ready", Actor: "octocat", Added: false, At: time.Date(2026, 11, 23, 21, 50, 0, 0, time.UTC)},
+	}
+	if !reflect.DeepEqual(events, want) {
+		t.Errorf("timeline:\n got %+v\nwant %+v", events, want)
+	}
+}
+
+func TestPermission(t *testing.T) {
+	g, fake := newGH(t)
+	if p, err := g.Permission(ctx, "brandonapol"); err != nil || p != PermAdmin || !p.CanWrite() {
+		t.Errorf("permission = %q, err %v", p, err)
+	}
+	fake.fail["/permission"] = errors.New("gh api repos: exit status 1: gh: Not Found (HTTP 404)")
+	if p, err := g.Permission(ctx, "nobody"); err != nil || p != PermNone || p.CanWrite() {
+		t.Errorf("unknown user: permission = %q, err %v", p, err)
+	}
+	fake.fail["/permission"] = errors.New("gh api repos: exit status 1: HTTP 502")
+	if _, err := g.Permission(ctx, "brandonapol"); err == nil {
+		t.Error("a forge failure read as a permission")
+	}
+	if PermRead.CanWrite() || !PermWrite.CanWrite() {
+		t.Error("CanWrite is wrong for read or write")
+	}
+}
+
+func TestCreatePRReturnsTheNumberGHPrints(t *testing.T) {
+	g, _ := newGH(t)
+	n, err := g.CreatePR(ctx, NewPR{Head: "saddle/t14", Base: "main", Title: "t", Body: "b"})
+	if err != nil || n != 1002 {
+		t.Errorf("CreatePR = %d, %v; want 1002", n, err)
+	}
+}
+
+func TestFailedCheckLog(t *testing.T) {
+	g, _ := newGH(t)
+	log, err := g.FailedCheckLog(ctx, 990, "lint", 14)
+	if err != nil || log != "9 FAIL: TestX\n" {
+		t.Errorf("log = %q, err %v; want the last 14 bytes", log, err)
+	}
+	// GitGuardian's check is not an Actions job: no log, no rerun.
+	if _, err := g.FailedCheckLog(ctx, 990, "GitGuardian Security Checks", 100); !errors.Is(err, ErrUnsupported) {
+		t.Errorf("log of a third-party check: err = %v, want ErrUnsupported", err)
+	}
+	if err := g.RerunCheck(ctx, 990, "GitGuardian Security Checks"); !errors.Is(err, ErrUnsupported) {
+		t.Errorf("rerun of a third-party check: err = %v, want ErrUnsupported", err)
+	}
+}
+
+func TestRemovingALabelThatIsGoneSucceeds(t *testing.T) {
+	g, fake := newGH(t)
+	fake.fail["-X DELETE"] = errors.New("gh api: exit status 1: gh: Label does not exist (HTTP 404)")
+	if err := g.RemoveLabel(ctx, 7, "needs-human"); err != nil {
+		t.Errorf("RemoveLabel = %v, want nil", err)
+	}
+	fake.fail["-X POST"] = errors.New("gh api: exit status 1: gh: Not Found (HTTP 404)")
+	if err := g.AddLabel(ctx, 7, "needs-human"); err == nil {
+		t.Error("AddLabel on a missing issue succeeded")
+	}
+}
+
+func TestAnErrorOrGarbageFromGHIsAnError(t *testing.T) {
+	g := NewGitHub("/repo", "", func(context.Context, string, ...string) ([]byte, error) { return []byte("not json"), nil })
+	if _, err := g.OpenPRs(ctx); err == nil {
+		t.Error("OpenPRs decoded garbage")
+	}
+	g = NewGitHub("/repo", "", func(context.Context, string, ...string) ([]byte, error) { return nil, nil })
+	if _, err := g.PR(ctx, 1); err == nil {
+		t.Error("PR decoded nothing")
+	}
+	if g.Rate().Low() {
+		t.Error("no reading yet reads as low")
+	}
+}
+
+// Every method's argv, against the recorded transcript. Run with -update
+// after changing a command, and read the diff.
+func TestArgumentsMatchTheTranscript(t *testing.T) {
+	g, fake := newGH(t)
+	var b strings.Builder
+	step := func(name string, err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		fmt.Fprintf(&b, "# %s\n", name)
+		for _, call := range fake.calls {
+			fmt.Fprintf(&b, "gh %q\n", call)
+		}
+		fake.calls = nil
+	}
+	_, err := g.OpenPRs(ctx)
+	step("OpenPRs", err)
+	_, err = g.PR(ctx, 990)
+	step("PR", err)
+	_, err = g.CreatePR(ctx, NewPR{Head: "saddle/t14", Base: "main", Title: "v2: example", Body: "## Summary\n\nCloses #966", Draft: true})
+	step("CreatePR", err)
+	step("EditPR", g.EditPR(ctx, 1001, "new title", "new body"))
+	step("ClosePR", g.ClosePR(ctx, 1001))
+	step("ReopenPR", g.ReopenPR(ctx, 1001))
+	step("EnableAutoMerge", g.EnableAutoMerge(ctx, 1001, "c6b7259f", Squash))
+	step("Merge", g.Merge(ctx, 1001, "c6b7259f", Squash))
+	step("DisableAutoMerge", g.DisableAutoMerge(ctx, 1001))
+	step("UpdateBranch rebase", g.UpdateBranch(ctx, 1001, true))
+	step("UpdateBranch merge", g.UpdateBranch(ctx, 1001, false))
+	step("AddLabel", g.AddLabel(ctx, 1001, "needs-human"))
+	step("RemoveLabel", g.RemoveLabel(ctx, 1001, "needs human/now"))
+	step("Comment", g.Comment(ctx, 1001, "saddle gave up: @file is not read"))
+	_, err = g.FailedCheckLog(ctx, 990, "lint", 4096)
+	step("FailedCheckLog", err)
+	step("RerunCheck", g.RerunCheck(ctx, 990, "lint"))
+	_, err = g.Issues(ctx, "saddle:ready")
+	step("Issues", err)
+	_, err = g.Issue(ctx, 966)
+	step("Issue", err)
+	step("CloseIssue", g.CloseIssue(ctx, 966))
+	_, err = g.IssueTimeline(ctx, 966)
+	step("IssueTimeline", err)
+	_, err = g.Permission(ctx, "brandonapol")
+	step("Permission", err)
+	_, err = g.RepoSettings(ctx)
+	step("RepoSettings", err)
+	_, err = g.BaseChecks(ctx)
+	step("BaseChecks", err)
+
+	const golden = "testdata/gh_transcript.txt"
+	if *update {
+		if err := os.WriteFile(golden, []byte(b.String()), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want, err := os.ReadFile(golden)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.String() != string(want) {
+		t.Errorf("gh arguments changed (run with -update and read the diff):\n got:\n%s\nwant:\n%s", b.String(), want)
+	}
 }
