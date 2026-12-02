@@ -202,6 +202,6 @@ func (e *Env) do(tool string, a mcp.Args) error {
 	} else if err != nil {
 		return err
 	}
-	fmt.Fprintln(e.Stdout, r.Summary)
+	fmt.Fprintln(e.Stdout, strings.Join(append([]string{r.Summary}, r.Rows...), "\n"))
 	return ensure(context.Background(), s, dir, e.Build)
 }

@@ -38,6 +38,7 @@ var tools = []tool{
 	{"hold", orch, "task!", "Keep a task (t14) from starting, or its PR from merging, until release.", command(core.Hold)},
 	{"release", orch, "task!", "Undo hold on a task (t14).", command(core.Release)},
 	{"mode", orch, "name! value!", "Change a mode when the owner asks: name is automerge, autopilot, infinite or pause, value on or off. A budget is a mode too: budget.until (a time such as 2027-01-01T18:00:00Z), budget.tasks (a count) or budget.share (0 to 1), or off.", mode},
+	{"loop", orch, "prompt every to until max stop", "Put prompt in an agent's inbox every interval (30m), now and then each time its last one was delivered: to is orchestrator (the default) or a task (t14). It ends after max runs or when until is true: merged:<task|#issue>, closed:#issue, main-green, idle or time:<RFC 3339>. Or end a loop: stop is its id. With no arguments it lists the active loops.", loop},
 	{"ask_owner", orch, "question! options", "Ask the owner a question only they can decide; options are answers to choose from. The answer arrives as a message.", ask},
 	{"wait", orch, "timeout", "Block until a message needs you (a question, a task that ended or is blocked, the owner) or timeout seconds pass (600 if not given, and at most), and return the messages. An interactive session calls it in a loop instead of polling status.", nil},
 }
@@ -45,7 +46,7 @@ var tools = []tool{
 // kinds are the schemas of the arguments that are not strings.
 const array = `{"type":"array","items":{"type":"string"}}`
 
-var kinds = map[string]string{"options": array, "touches": array, "after": array, "interrupt": `{"type":"boolean"}`, "timeout": `{"type":"integer"}`}
+var kinds = map[string]string{"options": array, "touches": array, "after": array, "interrupt": `{"type":"boolean"}`, "timeout": `{"type":"integer"}`, "max": `{"type":"integer"}`}
 
 // list is the tools/list result for a role: only the tools it may call.
 func list(role string) []map[string]any {

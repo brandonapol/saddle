@@ -31,9 +31,10 @@ type Snapshot struct {
 	Providers []Provider
 	Needs     map[string][]string // a ticket's Needs, for each ticket that has any
 	Retries   []Retry
-	Running   []Attempt // attempts with no outcome yet, oldest first
-	Pending   []Pending // the live tasks with undelivered messages
-	Events    []Event   // after the cursor, oldest first
+	Running   []Attempt   // attempts with no outcome yet, oldest first
+	Pending   []Pending   // the live tasks with undelivered messages
+	Loops     []core.Loop // the active loops, oldest first
+	Events    []Event     // after the cursor, oldest first
 	// Cursor is the id to pass as since next time.
 	Cursor int64
 	// Gap is true when events after the cursor were not all returned,
@@ -174,6 +175,9 @@ func (s *Store) Snapshot(ctx context.Context, since int64) (Snapshot, error) {
 	}
 
 	if snap.Pending, err = scanPending(tx.QueryContext(ctx, snapshotQueries["inbox"], MaxLive)); err != nil {
+		return snap, err
+	}
+	if snap.Loops, err = scanLoops(tx.QueryContext(ctx, loopsQuery, MaxOpen)); err != nil {
 		return snap, err
 	}
 

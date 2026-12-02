@@ -139,7 +139,10 @@ One meaning per word. This is the v2 vocabulary ([ARCHITECTURE.md](ARCHITECTURE.
 - **infinite mode**: when autopilot runs dry, the orchestrator is woken to
   find and file more work.
 - **loop**: a prompt put in an agent's inbox on a schedule, until a
-  condition.
+  condition. A **run** is one time it does so. A loop is active until it
+  ends: its condition is true, it has run its `--max` times, the task it is
+  for ended, or it was stopped. `idle` is only the name of one condition
+  (no ready tickets and nothing running), not a state.
 - **budget**: a limit past which no new turn starts: a time
   (`budget.until`), a count of tasks autopilot makes (`budget.tasks`) or a
   share of a provider's window (`budget.share`). Each is a setting; with
@@ -207,7 +210,7 @@ inside it. The binary is `saddle2` until the cutover (#986).
 - **`saddle retry`**, **`saddle hold`**, **`saddle release`**: see retry
   and held, above.
 - **`saddle mode`**: turn a mode on or off, or set a budget.
-- **`saddle loop`**: start or stop a loop.
+- **`saddle loop`**: start (`add`), list or stop a loop.
 - **`saddle logs`**: print the log of a task's newest attempt as text;
   `-f` follows it until the turn ends.
 - **`saddle attach`**: attach to a task's session.

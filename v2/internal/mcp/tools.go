@@ -164,6 +164,41 @@ func mode(x *store.Tx, q *call) (Result, error) {
 	return Result{Summary: name + " is " + value}, x.Set(name, value, q.c.Role)
 }
 
+// loop starts a loop, whose first run is at once, ends one (stop), or lists the active ones.
+func loop(x *store.Tx, q *call) (r Result, err error) {
+	i := slices.IndexFunc(q.snap.Loops, func(l core.Loop) bool { return fmt.Sprint(l.ID) == q.a.str("stop") })
+	switch {
+	case q.a.str("stop") != "" && i < 0:
+		return r, fmt.Errorf("%q is not the id of an active loop: loop with no arguments lists them", q.a.str("stop"))
+	case i >= 0:
+		l := q.snap.Loops[i]
+		l.Ended = "stopped by the " + q.c.Role
+		r.Summary = fmt.Sprintf("Loop %d ended: %s", l.ID, l.Ended)
+		_, err = x.PutLoop(l)
+		return r, errors.Join(err, x.AddEvent(0, "loop_ended", r.Summary))
+	case q.a.str("prompt") == "" && q.a.str("every") == "":
+		for _, l := range q.snap.Loops {
+			r.Rows = append(r.Rows, l.Line())
+		}
+		r.Summary = fmt.Sprintf("%d active loops", len(r.Rows))
+		return r, nil
+	}
+	every, err := time.ParseDuration(q.a.str("every"))
+	runs, merr := strconv.Atoi(cmp.Or(q.a.str("max"), "0"))
+	l := core.Loop{Prompt: q.a.str("prompt"), Target: cmp.Or(q.a.str("to"), orch), Every: every.Milliseconds(), Until: q.a.str("until"), Max: runs, NextAt: x.Now()}
+	if err = errors.Join(err, merr, core.CheckUntil(l.Until)); l.Target != orch {
+		id, terr := taskID(l.Target)
+		to, xerr := x.Task(id)
+		l.Target, err = to.Name(), errors.Join(err, terr, xerr)
+	}
+	if err != nil || l.Prompt == "" || every < time.Minute || runs < 0 {
+		return r, errors.Join(errors.New("loop needs a prompt, every (30m; a minute or more), and if given: to, a task; max, a count; and until, a condition"), err)
+	}
+	r.ID, err = x.PutLoop(l)
+	r.Summary = fmt.Sprintf("loop %d: every %s to %s, starting now", r.ID, every, l.Target)
+	return r, errors.Join(err, x.AddEvent(0, "loop", r.Summary))
+}
+
 // status reads rows only: "base moved" is a task merged since the worker's was created.
 func status(x *store.Tx, q *call) (r Result, err error) {
 	if q.c.Role == worker {

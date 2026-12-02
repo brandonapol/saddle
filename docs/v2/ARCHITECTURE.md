@@ -190,7 +190,7 @@ tickets    forge_id, title, body, approved_by, difficulty, touches,
 prs        task, number, head_sha, state, checks, mergeable, review,
            observed            -- display cache; decisions re-read the forge
 settings   key, value, updated, updated_by    -- autopilot, automerge, …
-loops      id, prompt, target, every, until, max_runs, runs, next_at
+loops      id, prompt, target, every, until, max_runs, runs, next_at, ended
 providers  name, available, out_until, detail
 usage      minute, task, provider, model, tokens_in, tokens_out, cost
 retries    key, inputs_hash, attempts, next_at, last_error
@@ -665,8 +665,18 @@ what it is waiting for.
   owner to add the approval label. It stops at the budget and while paused.
   With no orchestrator task it does nothing, and status says so.
 - **pause**: no turn starts; running turns finish.
-- **loops**: `loop "<prompt>" --every 30m [--until merged:#12] [--max 20]`
-  queues that prompt to the orchestrator (or a task) on a schedule.
+- **loops**: `loop add "<prompt>" --every 30m [--to t14] [--until merged:#12]
+  [--max 20]` queues that prompt to the orchestrator (or a task) on a
+  schedule: at once, then every interval. `FireLoop` is one action for all
+  loops. A loop whose last message its target has not been given yet does
+  not run, so messages never stack up behind a busy agent, and no loop runs
+  while pause or the budget has stopped turns. `--until` is read from the observation in
+  `Plan`: `merged:<task|#issue>` and `closed:#issue` (an issue is known by
+  its row in `tickets`, where done means its task merged or it was closed),
+  `main-green` (the `base.checks` setting is `green`; unset is not green),
+  `idle` (no open ticket without a task, and no worker ready or working) or
+  `time:<RFC 3339>`. A loop that ends says why in a `loop_ended` event and
+  to the owner, the way `[notify]` names.
 - **budget**: `[budget]` stops starting turns past a share of a provider's
   window, a wall-clock time or a task count. Stopped is a setting, not a
   latch: raise the budget and work resumes. Each of the three is also a

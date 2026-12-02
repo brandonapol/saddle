@@ -85,6 +85,9 @@ func printStatus(out io.Writer, snap store.Snapshot, b config.Budget) error {
 	for _, m := range modeRows(snap, b) {
 		fmt.Fprintln(w, strings.Join(m[:], "\t"))
 	}
+	for _, l := range snap.Loops {
+		fmt.Fprintln(w, l.Line())
+	}
 	_ = w.Flush() // the tasks are a table of their own
 	if len(snap.Live) == 0 {
 		fmt.Fprint(w, "no live tasks; `saddle2 spawn` creates one")
