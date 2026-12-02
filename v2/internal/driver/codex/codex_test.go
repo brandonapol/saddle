@@ -240,12 +240,20 @@ func TestPermit(t *testing.T) {
 	for role, want := range map[string][]string{
 		"worker": {"codex", "exec", "--json", "--sandbox", "workspace-write",
 			"--add-dir", "/repo/.git/worktrees/t1", "--add-dir", "/repo/.git/objects", "-"},
-		// No --sandbox: the permission profile is the sandbox.
-		"orchestrator": {"codex", "exec", "--json", "-c", `default_permissions="saddle"`,
-			"-c", `permissions.saddle.filesystem={":root"="read"}`, "-c", "permissions.saddle.network.enabled=true", "-"},
+		// No --sandbox: the permission profile is the sandbox. No approval:
+		// nobody, and no reviewer of the owner's, lets a write past it.
+		// Saddle's own tools are approved, or "never" would refuse them too.
+		"orchestrator": {"codex", "exec", "--json", "-c", `mcp_servers.saddle.command="/bin/saddle2"`,
+			"-c", `mcp_servers.saddle.default_tools_approval_mode="approve"`, "-c", `default_permissions="saddle"`,
+			"-c", `permissions.saddle.filesystem={":root"="read"}`, "-c", "permissions.saddle.network.enabled=true",
+			"-c", `approval_policy="never"`, "-"},
 	} {
 		allow, deny, args := Driver{}.Permit(role, []string{"/repo/.git/worktrees/t1", "/repo/.git/objects"})
-		got := Driver{}.Start(driver.Turn{Allow: allow, Deny: deny, Args: args}).Argv
+		turn := driver.Turn{Allow: allow, Deny: deny, Args: args}
+		if role == "orchestrator" {
+			turn.MCP.Command = []string{"/bin/saddle2"}
+		}
+		got := Driver{}.Start(turn).Argv
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("%s:\n got %q\nwant %q", role, got, want)
 		}

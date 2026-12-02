@@ -310,9 +310,20 @@ only those six events, one `end` at most and nothing after it.
     and deleting a branch fails. The sandbox has no network, so `gh` fails.
     The orchestrator gets a permission profile, everything read-only with
     the network on, so it reads git and `gh`; `--sandbox read-only` has no
-    network. Under either, codex's own file-edit tool still writes a file
-    (codex-cli 0.172.0): on codex the orchestrator is not yet kept from
-    editing.
+    network. The profile alone does not keep it from editing (#1025): when
+    the sandbox refuses a write, codex asks for approval, and an owner whose
+    own config has `approvals_reviewer = "auto_review"` has a reviewer that
+    grants it, after which the command, or codex's file-edit tool, writes
+    outside the sandbox. So the orchestrator's turn also carries
+    `approval_policy="never"`: a command's write fails as "Read-only file
+    system" and the edit tool's as "patch rejected: writing is blocked by
+    read-only sandbox". Under "never" codex refuses an MCP tool that wants
+    approval too, so the turn approves saddle's own
+    (`mcp_servers.saddle.default_tools_approval_mode="approve"`). All of it
+    is `-c` overrides; the owner's config is not written. Checked on real
+    turns of codex-cli 0.172.0 (`TestRealOrchestratorTurns`). A worker's
+    turn names no approval policy, so the owner's reviewer may still let a
+    worker's command out of its sandbox.
   - **grok**: the same rules as claude, not yet checked on a real turn.
 - **config.toml is read again when its mtime changes**, at the start of a
   tick. A file that does not load keeps the last good config, and the error
@@ -405,9 +416,11 @@ As built (#978):
   turn's prompt. Infinite mode's standing prompt is such a row, so it is
   batched with the rest.
 - **Its role is read-only**, through each driver's `Permit`, like any
-  turn's. On codex that is not yet complete: its own file-edit tool can
-  still create files (#1025). Until that is fixed, prefer claude for
-  `[orchestrator] provider`.
+  turn's. On claude it has no Edit, Write or NotebookEdit tool and only the
+  read-only git and `gh` commands are allowed; on codex everything is
+  read-only and nothing is approved. A real turn on each reads with git and
+  `gh`, has its writes refused, and spawns a task for each piece of work
+  the owner names.
 - **A turn that was cut short gives its messages back.** When a turn ends
   as `quota`, `crash`, `timeout` or `auth`, the next turn's transaction
   makes its messages undelivered again (`store.Tx.Reread`), because the
