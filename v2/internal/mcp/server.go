@@ -5,12 +5,14 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/brandonapol/saddle/v2/internal/core"
 	"github.com/brandonapol/saddle/v2/internal/store"
@@ -81,17 +83,34 @@ func Do(ctx context.Context, s *store.Store, c Caller, name string, a Args) (r R
 			return r, fmt.Errorf("%s needs %s", name, k)
 		}
 	}
-	q := &call{c: c, a: a}
-	if a["task"] != nil {
-		if q.task, err = taskID(a.str("task")); err != nil {
-			return r, err
-		}
+	q := &call{a: a}
+	if chat := a.str("task") == orch; chat || c.Connected { // the orchestrator's task is made on first use
+		err = s.Tx(ctx, func(x *store.Tx) error {
+			t, err := x.Orchestrator()
+			if chat {
+				q.task = t.ID
+			}
+			if c.Connected {
+				c.Task = t.ID
+				err = errors.Join(err, active(x, ActiveFor+map[bool]time.Duration{true: maxWait}[name == "wait"]))
+			}
+			return err
+		})
+	} else if a["task"] != nil {
+		q.task, err = taskID(a.str("task"))
+	}
+	if q.c = c; err != nil {
+		return r, err
 	}
 	if c.Task == 0 && (name == "wait" || name == "ask_owner") {
 		return r, fmt.Errorf("%s needs the orchestrator's task: start saddle2 mcp with SADDLE_TASK", name)
 	}
 	if tools[i].fn == nil {
-		return wait(ctx, s, q)
+		r, err = wait(ctx, s, q)
+		if c.Connected { // a wait that ended, or whose session went, keeps the inbox no longer than any other call
+			err = errors.Join(err, s.Tx(context.WithoutCancel(ctx), func(x *store.Tx) error { return active(x, ActiveFor) }))
+		}
+		return r, err
 	}
 	if q.snap, err = s.Snapshot(ctx, 0); err != nil {
 		return r, err
@@ -101,6 +120,16 @@ func Do(ctx context.Context, s *store.Store, c Caller, name string, a Args) (r R
 		return err
 	})
 	return r, err
+}
+
+// ActiveFor is how long after its last tool call the owner's own session
+// counts as active: no orchestrator turn is started meanwhile.
+const ActiveFor = 5 * time.Minute
+
+// active records that the owner's own session called a tool, and is taken to
+// be there for d: a wait, for as long as the wait may last as well.
+func active(x *store.Tx, d time.Duration) error {
+	return x.Set(store.Connected, strconv.FormatInt(x.Now()+d.Milliseconds(), 10), orch)
 }
 
 // Serve is the MCP server: JSON-RPC, one message per line, until in ends.
@@ -174,6 +203,7 @@ func Serve(ctx context.Context, s *store.Store, c Caller, build string, in io.Re
 func Main(ctx context.Context, getenv func(string) string, build string, in io.Reader, out, stderr io.Writer) int {
 	c := Caller{Role: getenv("SADDLE_ROLE")}
 	c.Task, _ = strconv.ParseInt(getenv("SADDLE_TASK"), 10, 64)
+	c.Connected = c.Role == orch && c.Task == 0
 	s, err := store.Open(cmp.Or(getenv("SADDLE_STATE"), store.StateDir))
 	if err == nil {
 		defer s.Close()

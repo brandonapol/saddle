@@ -1,0 +1,6 @@
+## Saddle digest
+This is saddle's state now, read from its database. Trust it over what you remember: you may be a new session taking over, and a message below may be one an earlier turn was cut short on, so check here before you act on it twice.
+Modes: automerge off, autopilot off, infinite off, pause off.
+Slots: 0 of 4 working.
+No live tasks.
+This is your first turn here.

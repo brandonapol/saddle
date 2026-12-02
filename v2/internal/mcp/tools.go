@@ -18,6 +18,9 @@ import (
 type Caller struct {
 	Role string
 	Task int64
+	// Connected is the owner's own session (saddle connect): an orchestrator
+	// that names no task. Its task is the orchestrator's, made on first use.
+	Connected bool
 }
 
 // Args are a tool's arguments as JSON decodes them: a list is a []any, a task "t14" or 14.

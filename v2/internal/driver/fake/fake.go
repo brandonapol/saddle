@@ -5,6 +5,7 @@
 package fake
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"os/exec"
@@ -143,7 +144,8 @@ func Build(t testing.TB) string {
 // Driver is the fake driver.
 type Driver struct {
 	Bin string // the fake CLI, from Build
-	// Script is the turn to play when the prompt is not itself a script.
+	As  string // the provider it is registered as; "" is "fake"
+	// Script is the turn to play when neither the prompt nor its last line is a script.
 	Script Script
 	// Clock is a file holding the fake time in milliseconds, which a test
 	// writes to move time on. Empty makes Sleep wait for real.
@@ -156,8 +158,8 @@ type plan struct {
 	MCP   driver.MCP `json:"mcp"`
 }
 
-// Name is "fake".
-func (Driver) Name() string { return "fake" }
+// Name is "fake", unless As names a second provider for a test of two.
+func (d Driver) Name() string { return cmp.Or(d.As, "fake") }
 
 // Probe reports the fake CLI as installed when Bin can be run.
 func (d Driver) Probe(context.Context) (driver.Info, error) {
@@ -190,7 +192,10 @@ func (d Driver) Attach(session string) driver.Cmd {
 func (d Driver) cmd(t driver.Turn, session string) driver.Cmd {
 	steps := d.Script
 	var fromPrompt Script
+	last := t.Prompt[strings.LastIndexByte(t.Prompt, '\n')+1:] // a message that is a script, after a brief and a digest
 	if strings.HasPrefix(t.Prompt, "[") && json.Unmarshal([]byte(t.Prompt), &fromPrompt) == nil {
+		steps = fromPrompt
+	} else if strings.HasPrefix(last, "[") && json.Unmarshal([]byte(last), &fromPrompt) == nil {
 		steps = fromPrompt
 	}
 	data, _ := json.Marshal(plan{Steps: steps, MCP: t.MCP})

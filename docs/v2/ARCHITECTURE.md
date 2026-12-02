@@ -381,6 +381,70 @@ inbox, and each message, question or finished task is a turn.
   `retry`, `hold`, `release`, `mode`, `loop`, `ask_owner`, `wait`. Workers
   get `finish`, `ask` and `status`.
 
+As built (#978):
+
+- **The task is made on first use** (`store.Tx.Orchestrator`): by `saddle
+  up`, by the owner's first `saddle message orchestrator ...`, by `saddle
+  connect`, or by the first tool the owner's own session calls. Until it
+  exists a task that ends has nobody to tell, and a worker's question goes
+  to the owner when it escalates.
+- **The brief** is one text, `internal/core/brief.md`, the same for every
+  CLI and naming no provider. It is the task's prompt, so a new session
+  reads it once; the engine sets it when a turn starts, with the repo's
+  rules (`rules.Brief`) after it.
+- **The digest** is `core.Digest`, a pure function of the tick's
+  observation: modes, a budget that is reached, slots, providers that are out, each live task in one
+  line, open questions and whose they are, and the tasks that changed state
+  since the orchestrator's last turn started. Each list is cut to a fixed
+  count, so it is under 60 lines whatever the database holds. `startTurn`
+  writes it as an inbox row of kind `digest` in the transaction that
+  records the attempt, and the wrapper puts it first in the prompt. The row
+  before it is deleted, and the chat does not show digests.
+- **Wakes are batched by the inbox.** While a turn runs, `Plan` plans
+  nothing for the orchestrator; when it ends, every undelivered row is one
+  turn's prompt. Infinite mode's standing prompt is such a row, so it is
+  batched with the rest.
+- **Its role is read-only**, through each driver's `Permit`, like any
+  turn's. On codex that is not yet complete: its own file-edit tool can
+  still create files (#1025). Until that is fixed, prefer claude for
+  `[orchestrator] provider`.
+- **A turn that was cut short gives its messages back.** When a turn ends
+  as `quota`, `crash`, `timeout` or `auth`, the next turn's transaction
+  makes its messages undelivered again (`store.Tx.Reread`), because the
+  session that read them may be gone. The digest says a message may be a
+  repeat.
+- **Failover.** `[orchestrator] provider` and `model` head a route list of
+  the orchestrator's own, followed by `[route] standard` (or every provider
+  when there is none), and `core.Route` picks from it afresh each turn. So
+  a turn after a quota outcome runs on the next provider in a new session,
+  the orchestrator goes back when its provider returns, and a change to the
+  config takes effect on the next turn, with no restart: the engine reads
+  `config.toml` again when it changes. With `[orchestrator]` unset it is
+  routed like a standard task and stays where its session is.
+- **`saddle connect <cli>`** writes two things into the repo and nothing
+  outside it: the CLI's MCP entry for `saddle2 mcp` with `SADDLE_ROLE =
+  orchestrator` and the state directory, and the brief as a skill.
+
+  | | MCP entry | Skill | The owner then |
+  |---|---|---|---|
+  | claude | `.mcp.json` | `.claude/skills/saddle/SKILL.md` | approves the server when claude asks |
+  | codex | `.codex/config.toml` | `.agents/skills/saddle/SKILL.md` | trusts the project: codex reads a project's config only then |
+  | grok | `.grok/config.toml` | `.grok/skills/saddle/SKILL.md` | trusts the folder |
+
+  In a TOML config the entry is a marked block at the end; in `.mcp.json`
+  it is the `saddle` key of `mcpServers`, and the file is written again as
+  indented JSON. `connect --remove` takes out the entry and the skill, then
+  removes a config that holds nothing else and the directories above the two
+  that are left empty. It keeps no record of which directories it made, so
+  an empty directory that was there before connect goes too. The same skill
+  and MCP entry are packaged for Claude Code in `v2/plugin`.
+- **The owner's own session** is an orchestrator that names no task
+  (`SADDLE_TASK` unset). Every tool it calls sets `settings.connected` to
+  five minutes ahead, and a `wait` to the length of the wait more. `Plan`
+  starts no orchestrator turn before that time, so the session takes the
+  messages with `wait`; when it has been quiet for five minutes, or has
+  gone, the engine's own orchestrator has them.
+
 ### Choosing a provider
 
 One function, `core.Route(task, providers, routes, now)`, used by every path

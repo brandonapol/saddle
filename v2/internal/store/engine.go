@@ -30,6 +30,9 @@ const (
 	// ConfigError is why config.toml did not load when the engine last read
 	// it, so the last good one is still in use; empty when it loaded.
 	ConfigError = "config_error"
+	// Connected is until when, in Unix milliseconds, the owner's own session counts as
+	// active: each tool it calls moves it on, and no orchestrator turn starts before it.
+	Connected = "connected"
 )
 
 // Heartbeat is the engine's last tick, for status and the TUI.

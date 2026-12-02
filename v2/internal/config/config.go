@@ -20,19 +20,25 @@ import (
 // Config is one read of config.toml with the defaults filled in. It is a
 // value: the engine loads a new one when the file's mtime changes.
 type Config struct {
-	Repo      Repo                `toml:"repo"`
-	Limits    Limits              `toml:"limits"`
-	Worktree  Worktree            `toml:"worktree"`
-	Turn      Turn                `toml:"turn"`
-	Merge     Merge               `toml:"merge"`
-	CI        CI                  `toml:"ci"`
-	Forge     Forge               `toml:"forge"`
-	Tickets   Tickets             `toml:"tickets"`
-	Infinite  Infinite            `toml:"infinite"`
-	Questions Questions           `toml:"questions"`
-	Notify    Notify              `toml:"notify"`
-	Budget    Budget              `toml:"budget"`
-	Route     Route               `toml:"route"`
+	Repo      Repo      `toml:"repo"`
+	Limits    Limits    `toml:"limits"`
+	Worktree  Worktree  `toml:"worktree"`
+	Turn      Turn      `toml:"turn"`
+	Merge     Merge     `toml:"merge"`
+	CI        CI        `toml:"ci"`
+	Forge     Forge     `toml:"forge"`
+	Tickets   Tickets   `toml:"tickets"`
+	Infinite  Infinite  `toml:"infinite"`
+	Questions Questions `toml:"questions"`
+	Notify    Notify    `toml:"notify"`
+	Budget    Budget    `toml:"budget"`
+	Route     Route     `toml:"route"`
+	// Orchestrator is the provider, and its model, the orchestrator's turns
+	// try first. While it is out they go down [route] standard.
+	Orchestrator struct {
+		Provider string `toml:"provider"`
+		Model    string `toml:"model"`
+	} `toml:"orchestrator"`
 	Providers map[string]Provider `toml:"providers"` // always holds claude, codex and grok
 }
 
@@ -179,6 +185,9 @@ func parse(text string) (Config, error) {
 		if md.IsDefined(k...) && md.Type(k...) != "String" {
 			return c, fmt.Errorf("%s: %s", k, wantDuration)
 		}
+	}
+	if _, ok := c.Providers[c.Orchestrator.Provider]; !ok && c.Orchestrator.Provider != "" {
+		return c, fmt.Errorf("orchestrator.provider = %q: want claude, codex, grok or another [providers.<name>]", c.Orchestrator.Provider)
 	}
 	for key, e := range map[string][]string{ // each key's value, then the values it accepts
 		"repo.attribution": {c.Repo.Attribution, "", "none", "allowed"},

@@ -75,6 +75,9 @@ func TestMain(m *testing.M) {
 func registerFake() {
 	if d, ok := fake.FromEnv(os.Getenv); ok {
 		driver.Register(d)
+		if d.As = os.Getenv("ENGINE_TEST_SECOND"); d.As != "" { // a second provider, for the tests that route to two
+			driver.Register(d)
+		}
 	}
 }
 

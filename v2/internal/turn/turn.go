@@ -179,15 +179,21 @@ func crash(format string, args ...any) driver.Outcome {
 }
 
 // prompt is what a turn is given: the brief when the task has no session
-// yet, then the messages delivered to the attempt, each with its sender.
+// yet, then an orchestrator's digest, then the messages delivered to the
+// attempt, each with its sender.
 func prompt(task store.Task, msgs []store.Message) string {
-	var parts []string
+	var parts, rest []string
 	if task.Session == "" && task.Prompt != "" {
 		parts = append(parts, task.Prompt)
 	}
 	for _, m := range msgs {
-		parts = append(parts, "From "+m.Sender+":\n"+m.Body)
+		if m.Kind == core.DigestKind {
+			parts = append(parts, m.Body)
+		} else {
+			rest = append(rest, "From "+m.Sender+":\n"+m.Body)
+		}
 	}
+	parts = append(parts, rest...)
 	return strings.Join(parts, "\n\n")
 }
 

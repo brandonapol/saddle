@@ -109,6 +109,7 @@ func TestEveryKeyRoundTripsFromTheTemplate(t *testing.T) {
 	want.Merge = Merge{Method: "squash", FixAttempts: 2, Regenerate: map[string]string{"go.sum": "go mod tidy"}}
 	want.CI = CI{Flaky: []string{"e2e"}, Required: Required{Names: []string{"test", "lint"}}}
 	want.Infinite = Infinite{Approve: "owner", Every: 15 * time.Minute}
+	want.Orchestrator.Provider, want.Orchestrator.Model = "claude", "sonnet"
 	want.Notify = Notify{Desktop: true, Webhook: "https://hooks.example/x"}
 	want.Budget = Budget{Share: 0.8, Until: time.Date(2027, 1, 1, 18, 0, 0, 0, time.UTC), Tasks: 20}
 	want.Route = Route{

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -17,6 +18,7 @@ import (
 	"github.com/brandonapol/saddle/v2/internal/forge"
 	"github.com/brandonapol/saddle/v2/internal/git"
 	"github.com/brandonapol/saddle/v2/internal/mcp"
+	"github.com/brandonapol/saddle/v2/internal/store"
 	"github.com/brandonapol/saddle/v2/internal/tui"
 	"github.com/brandonapol/saddle/v2/internal/turn"
 )
@@ -139,6 +141,9 @@ func up(e *Env) error {
 	}
 	defer s.Close()
 	cfg, err := screen(s, dir, e.Build)
+	if err == nil { // the chat is the orchestrator's inbox: its task is made on first use
+		err = s.Tx(context.Background(), func(x *store.Tx) error { _, err := x.Orchestrator(); return err })
+	}
 	if err != nil {
 		return err
 	}
@@ -159,13 +164,13 @@ func runMCP(e *Env) error {
 	if _, err := e.Parse(0, 0); err != nil {
 		return err
 	}
-	getenv := func(key string) string {
-		if v := os.Getenv(key); key != "SADDLE_STATE" || (v != "" && *e.state == "") {
-			return v
+	env := map[string]string{"SADDLE_STATE": os.Getenv("SADDLE_STATE")}
+	if dir, err := e.State(); env["SADDLE_STATE"] == "" || *e.state != "" {
+		if env["SADDLE_STATE"] = dir; err != nil {
+			return err // a session outside a saddle repo (the plugin's): no state directory is made for it
 		}
-		dir, _ := e.State()
-		return dir
 	}
+	getenv := func(key string) string { return cmp.Or(env[key], os.Getenv(key)) }
 	if mcp.Main(context.Background(), getenv, e.Build, e.Stdin, e.Stdout, e.Stderr) != 0 {
 		return errSaid
 	}

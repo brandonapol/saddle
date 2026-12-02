@@ -23,10 +23,11 @@ const SizeBudget = 20000
 // files, each with the reason. Every other package keeps its state in the
 // database through store.
 var MayWriteFiles = map[string]string{
-	"store": "owns the database and the state directory",
-	"turn":  "writes attempt logs and the files a driver asks for",
-	"git":   "creates and removes worktrees",
-	"guard": "reads the source tree; writes nothing",
+	"store":   "owns the database and the state directory",
+	"turn":    "writes attempt logs and the files a driver asks for",
+	"git":     "creates and removes worktrees",
+	"connect": "writes and removes an agent CLI's MCP entry and skill in the repo, for `saddle connect`",
+	"guard":   "reads the source tree; writes nothing",
 }
 
 // ModuleRoot walks up from dir to the directory that holds go.mod.
