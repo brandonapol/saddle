@@ -102,6 +102,9 @@ func (d Driver) cmd(t driver.Turn, sub ...string) driver.Cmd {
 			}
 			argv = append(argv, "-c", "mcp_servers.saddle.env={"+strings.Join(keys, ",")+"}")
 		}
+		if slices.Contains(t.Args, noApproval) { // or codex refuses each of saddle's tools for wanting approval
+			argv = append(argv, "-c", `mcp_servers.saddle.default_tools_approval_mode="approve"`)
+		}
 	}
 	argv = append(argv, t.Args...)
 	argv = append(argv, sub...)
@@ -116,13 +119,18 @@ func (d Driver) cmd(t driver.Turn, sub ...string) driver.Cmd {
 // keeps a worktree's git directory read-only unless it is named) and gives
 // it no network, so a push or a gh call fails. `--sandbox read-only` has no
 // network either, so the orchestrator gets a permission profile instead:
-// everything read-only, with the network that gh needs. Under either, a
-// command cannot write a file but codex's own file-edit tool still can: on
-// codex nothing yet keeps the orchestrator from editing.
+// everything read-only, with the network that gh needs. The sandbox alone
+// does not hold it: when the sandbox refuses a write, codex asks for
+// approval, and the owner's config may answer for them (`approvals_reviewer
+// = "auto_review"`), after which the command, or codex's own file-edit tool,
+// writes outside the sandbox. So the orchestrator's approval policy is
+// "never": what the sandbox refuses stays refused, for a command and for the
+// edit tool alike. A tool of an MCP server wants approval too, so cmd
+// approves saddle's own on such a turn.
 func (Driver) Permit(role string, gitDirs []string) (allow, deny, args []string) {
 	if role == "orchestrator" {
 		return nil, nil, []string{"-c", readOnly, "-c", `permissions.saddle.filesystem={":root"="read"}`,
-			"-c", "permissions.saddle.network.enabled=true"}
+			"-c", "permissions.saddle.network.enabled=true", "-c", noApproval}
 	}
 	for _, dir := range gitDirs {
 		args = append(args, "--add-dir", dir)
@@ -131,8 +139,12 @@ func (Driver) Permit(role string, gitDirs []string) (allow, deny, args []string)
 }
 
 // readOnly selects the orchestrator's permission profile. A turn that has it
-// names no sandbox: the profile is the sandbox.
-const readOnly = `default_permissions="saddle"`
+// names no sandbox: the profile is the sandbox. noApproval is its approval
+// policy: nothing the sandbox refuses is asked about.
+const (
+	readOnly   = `default_permissions="saddle"`
+	noApproval = `approval_policy="never"`
+)
 
 func toml(v any) string {
 	data, _ := json.Marshal(v)
