@@ -24,6 +24,11 @@ type Forge interface {
 	// CreatePR opens a PR and returns its number.
 	CreatePR(ctx context.Context, pr NewPR) (int64, error)
 	EditPR(ctx context.Context, n int64, title, body string) error
+	// ClosePR closes an open PR without merging it, and ReopenPR opens a
+	// closed one again: a killed task's PR, and the same PR when the task is
+	// retried. The branch stays where it is.
+	ClosePR(ctx context.Context, n int64) error
+	ReopenPR(ctx context.Context, n int64) error
 	// EnableAutoMerge asks the forge to merge the PR once the repo's rules
 	// are met, or to queue it where the repo has a merge queue. It fails if
 	// the PR's head is no longer headSHA.

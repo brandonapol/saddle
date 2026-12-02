@@ -254,7 +254,8 @@ func (tk ticket) script(kind string, attempt int64, conflict bool, now time.Time
 // work is the shell of a good turn, and of the turns that break one rule.
 func (tk ticket) work(attempt int64, conflict bool, kind string) string {
 	var b strings.Builder
-	b.WriteString("set -e\n")
+	// A lock a dead git left is in the worker's way too; it does what git's own message says.
+	b.WriteString("set -e\nrm -f \"$(git rev-parse --absolute-git-dir)/index.lock\"\n")
 	if conflict {
 		// Rebase as the message says, keeping this task's side of each conflict.
 		b.WriteString(`git fetch -q origin

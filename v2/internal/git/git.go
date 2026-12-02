@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -84,8 +85,47 @@ func run(ctx context.Context, dir, name string, args ...string) (string, error) 
 	return text, nil
 }
 
+// git runs git in dir. A command that fails on a stale index.lock in a
+// task's worktree has the lock removed and is run once more.
 func git(ctx context.Context, dir string, args ...string) (string, error) {
-	return run(ctx, dir, "git", append([]string{"-c", "core.quotePath=false"}, args...)...)
+	args = append([]string{"-c", "core.quotePath=false"}, args...)
+	count := func(by int) bool {
+		flightMu.Lock()
+		defer flightMu.Unlock()
+		inFlight[dir] += by
+		return inFlight[dir] == 0
+	}
+	count(1)
+	out, err := run(ctx, dir, "git", args...)
+	if alone := count(-1); alone && err != nil && ctx.Err() == nil {
+		if lock := staleLock(err.Error()); lock != "" && os.Remove(lock) == nil {
+			return run(ctx, dir, "git", args...)
+		}
+	}
+	return out, err
+}
+
+// inFlight counts this process's git commands by the directory they run in.
+var (
+	flightMu sync.Mutex
+	inFlight = map[string]int{}
+	lockPath = regexp.MustCompile(`Unable to create '(.*/\.git/worktrees/[^/]+/index\.lock)': File exists`)
+)
+
+// staleLock is the index.lock a failed command names, when it is one a git
+// that was killed outright left in a task's worktree: older than a minute,
+// which no command of saddle's takes to write an index. The caller has
+// checked that no git of this process is running there. The main
+// checkout's lock is the owner's, and is never returned.
+func staleLock(failure string) string {
+	m := lockPath.FindStringSubmatch(failure)
+	if m == nil {
+		return ""
+	}
+	if info, err := os.Stat(m[1]); err != nil || time.Since(info.ModTime()) < time.Minute {
+		return ""
+	}
+	return m[1]
 }
 
 // CommitDirs are the directories a commit in a worktree writes outside it:
@@ -162,6 +202,16 @@ func (r Repo) fetch(ctx context.Context) error {
 	return err
 }
 
+// onOrigin fetches a branch and reports whether origin has it.
+func (r Repo) onOrigin(ctx context.Context, branch string) bool {
+	ctx, cancel := r.deadline(ctx)
+	defer cancel()
+	fetchMu.Lock()
+	defer fetchMu.Unlock()
+	_, err := git(ctx, r.Dir, "fetch", "origin", "+refs/heads/"+branch+":refs/remotes/origin/"+branch)
+	return err == nil
+}
+
 // present reports whether w.Dir is the top of a worktree. A plain directory
 // there would make git act on the checkout around it, so every call that
 // changes a worktree asks first.
@@ -222,6 +272,8 @@ func (r Repo) Create(ctx context.Context, id int64, title string) (Worktree, err
 		args := []string{"worktree", "add", "--no-track", "-b", w.Branch, w.Dir, "origin/" + r.base()}
 		if branchExists(ctx, r.Dir, "refs/heads/"+w.Branch) {
 			args = []string{"worktree", "add", w.Dir, w.Branch}
+		} else if r.onOrigin(ctx, w.Branch) { // a closed task that is retried: its commits are there
+			args[len(args)-1] = "origin/" + w.Branch
 		}
 		if _, err := git(ctx, r.Dir, args...); err != nil {
 			return w, err

@@ -319,6 +319,10 @@ func (e *Engine) observe(snap store.Snapshot, now int64) core.Observation {
 	}
 	for _, t := range snap.Live {
 		o.Tasks = append(o.Tasks, e.observedTask(snap, t))
+		o.Tasks[len(o.Tasks)-1].PRClosed = prClosed(snap, t.ID)
+	}
+	for _, t := range snap.Closed {
+		o.Closed = append(o.Closed, e.observedTask(snap, t))
 	}
 	e.logMu.Lock()
 	for _, a := range snap.Running {

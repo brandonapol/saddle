@@ -163,6 +163,9 @@ func (e *Engine) observePR(ctx context.Context, a core.Action) error {
 	}
 	return e.s.Tx(ctx, func(x *store.Tx) error {
 		after, _, err := x.Transition(t.ID, core.Event{Kind: core.PRObserved, Arg: arg, FixCap: e.cfg().Merge.FixAttempts})
+		if err == nil && arg == "closed" { // what a retry of the task goes by
+			err = x.PutPR(store.PR{Task: t.ID, Number: t.PR, State: string(forge.Closed)})
+		}
 		if err != nil || after.State != string(core.Working) {
 			return stillPublishing(err) // it moved on, or it is merged, closed, waiting, or gave up
 		}

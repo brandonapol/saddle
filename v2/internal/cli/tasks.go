@@ -10,7 +10,7 @@ import (
 func init() {
 	register(Command{Name: "spawn", Args: "[--ticket id | prompt...] [--title t] [--touches globs] [--after tasks]", Help: "create a task from an approved ticket or a prompt", Example: `saddle2 spawn --title "fix the flaky test" --touches "internal/store/**" fix TestSnapshot, which fails one run in ten`, Run: spawn})
 	for name, help := range map[string]string{
-		"kill":    "stop a task for good: its turn stops, its worktree goes and its PR is closed",
+		"kill":    "stop a task for good: its turn stops, its worktree goes and its PR is closed (nothing is left to clean; retry undoes it)",
 		"retry":   "send a blocked or closed task back to work",
 		"hold":    "keep a task from starting, or its PR from merging, until release",
 		"release": "undo hold on a task",

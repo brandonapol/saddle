@@ -215,10 +215,23 @@ func (h *harness) check() error {
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
+	waits, err := query(tx, "SELECT key, last_error FROM retries", 2)
+	if err != nil {
+		return err
+	}
 	for _, d := range dirs {
 		name, _, _ := strings.Cut(strings.TrimPrefix(d.Name(), "t"), "-")
-		if t, ok := byID[num(name)]; !ok || !t.live() {
+		t, ok := byID[num(name)]
+		// A cleanup that failed and is due again explains one: the turn was stopping, or the forge is down.
+		cleaning := slices.ContainsFunc(waits, func(l []string) bool { return l[0] == "clean_up:"+t.name() })
+		if !ok || (!t.live() && !cleaning) {
 			fail("the worktree %s is of a task that is not live: %s", d.Name(), t.at())
+		}
+	}
+	// A turn does not wait for the forge: the rules it starts with are cached.
+	for _, l := range waits {
+		if strings.HasPrefix(l[0], "start_turn:") && strings.Contains(l[1], "timed out") {
+			fail("%s waits for the forge, which is down: %s", l[0], l[1])
 		}
 	}
 	for _, t := range tasks {

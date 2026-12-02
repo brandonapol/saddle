@@ -308,15 +308,21 @@ func TestPushLeaseRefusesWhenTheRemoteMoved(t *testing.T) {
 		t.Fatal("the refused push replaced the remote branch")
 	}
 
-	// A branch origin already has, that this repo never saw, is not replaced.
+	// A branch origin already has, that this repo never saw, is not replaced:
+	// the worktree is made from it (#1029), so the push adds to what is there.
 	sh(t, origin, "git branch saddle/t9-taken main")
+	pushElsewhere(t, origin, "saddle/t9-taken", "echo theirs > c.txt")
+	theirs = head(t, origin, "saddle/t9-taken")
 	taken, err := r.Create(bg, 9, "taken")
 	if err != nil {
 		t.Fatal(err)
 	}
 	commit(t, taken, "echo mine > b.txt")
-	if err := r.Push(bg, taken); !errors.Is(err, ErrRemoteMoved) {
-		t.Fatalf("got %v, want ErrRemoteMoved", err)
+	if err := r.Push(bg, taken); err != nil {
+		t.Fatal(err)
+	}
+	if sh(t, origin, "git merge-base --is-ancestor "+theirs+" saddle/t9-taken; echo $?") != "0" {
+		t.Fatal("the push replaced commits that were on origin's branch")
 	}
 }
 

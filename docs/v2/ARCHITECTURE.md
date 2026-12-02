@@ -652,11 +652,18 @@ Steps 1 to 4 are the `Publish` action (`engine/publish.go`):
   to itself, pushing a pushed branch does nothing, and the PR is looked for
   by its branch among the open PRs before one is opened, so a crash after
   the PR was opened and before its number was stored opens no second one.
-  A task whose stored PR is no longer open gets no new PR.
+  A task whose stored PR is no longer open gets no new PR: one saddle
+  knows is closed, because the task was closed and then retried, is opened
+  again (`Forge.ReopenPR`).
 - **The rules reach the worker** as a message from saddle in its first
   turn: `rules.Brief` and the number of the ticket its PR must close.
 
 ### Repo rules
+
+While the forge does not answer, the rules cached in settings serve, so an
+engine restarted during an outage still starts turns: the `rules_cached`
+setting holds the forge's error, `status` shows it, and each call asks the
+forge again until it has answered.
 
 `rules.Load` reads, once per engine start and when the files change: the PR
 template, the merge methods the repo allows and its squash title and message
@@ -682,7 +689,7 @@ query, with base's own checks and, from git, the files each branch changed
 - **No longer open**: the PR is read by itself. **Merged**: the task's
   worktree and local branch are removed, then the task is `merged`
   (`tickets.Sync` closes the ticket's issue if the forge did not). **Closed
-  unmerged**: `closed: pr_closed`.
+  unmerged**: `closed: pr_closed`, and what "A closed task" below says.
 - **Conflicting**: `working: conflict`, with the files that conflict (from
   an in-memory merge: no branch is touched) and how to rebase.
 - **A red check that counts**: `working: ci`, with each failed check, its
@@ -733,6 +740,30 @@ next read sees. A task with a PR starts each turn by taking its branch from
 origin (`git.Repo.Adopt`), so a branch the forge rebased, or someone pushed
 to, is what the worker fixes and what the next push replaces.
 
+#### A closed task
+
+A task that ends `closed` (`killed`, `no_change`, `pr_closed`) leaves
+nothing behind on the machine (`engine/cleanup.go`, #1029). `CleanUp` is
+planned from stored state, a closed task whose row still names a worktree
+or any ended task whose turn still runs, so a new engine finishes what the
+last one began:
+
+- The running turn is stopped (SIGTERM to its wrapper), and the rest waits
+  until it has: the action fails and is due again.
+- A killed task's PR gets one comment, saying `saddle2 retry` reopens it,
+  and is closed (`Forge.ClosePR`). A PR someone else closed is left as it
+  is, and the PR of a task that finished `no_change` is left open.
+- The worktree and the local branch are removed, and the row's worktree is
+  cleared. The branch on origin stays. So `kill` takes no `--clean`: there
+  is nothing left to clean.
+
+`retry` of a closed task picks up where it stopped. Its worktree is made
+again from its branch on origin, with its commits, or from fresh base when
+the branch never got there. That its PR is closed is recorded in the `prs`
+row when the task closes; while the task is not published that row keeps
+the forge's "closed" from closing it again, and publishing reopens the PR.
+A task never has two PRs.
+
 #### Fix in place
 
 A red or conflicting PR goes back to the task that owns it, on the same
@@ -754,6 +785,16 @@ held, frozen or respawned for it.
 - While the checks that count are red on main itself, no fix starts and
   saddle asks for no merge and no update. It says so once and resumes by
   itself when main is green.
+
+### Locks a dead git left
+
+An engine that stops sends its git commands SIGTERM, and git takes its
+locks with it. One killed outright leaves `index.lock` in a task's
+worktree, and every later command there would fail with "File exists".
+When a command fails on such a lock, the lock is older than a minute and
+no git of this engine is running in that worktree, the lock is removed and
+the command run once more (`git.staleLock`). A lock in the main checkout
+is the owner's and is never touched.
 
 ### What this does about merge conflicts
 
@@ -920,7 +961,11 @@ autopilot on.
   the fix cap; a PR merged or pushed to by hand; two tickets that write one
   file neither declares; overlapping `Touches`; `After`. Beside them the
   engine is killed at seeded steps, the forge times out, its rate limit runs
-  low, main goes red and the database is held by another writer.
+  low, main goes red and the database is held by another writer. The owner
+  kills a task mid-turn, or once its PR is open and then retries it; a PR
+  is closed by hand; a worker finishes `no_change`. The engine is restarted
+  each time the forge goes down, and dies mid-publish leaving `index.lock`
+  in the worktree, as a git killed outright does.
 - **A round**: the harness waits until no turn will end by itself and the
   engine has made a tick, from a read later than the harness's last write,
   with nothing in flight and nothing to launch (`Options.Tick`). It checks
@@ -946,8 +991,8 @@ autopilot on.
   `SOAK_LONG=1 go test -race -timeout 60m -run TestSoak ./internal/soak` in
   `v2/`: five seeds of a hundred tickets (`SOAK_SEEDS`, `SOAK_FROM`,
   `SOAK_TICKETS` change that; `SOAK_SEED=n` runs one seed).
-- Faults left out, each with the bug that keeps it out, are the `skipped`
-  table in `scenario_test.go`.
+- A fault left out, with the bug that keeps it out, goes in the `skipped`
+  table in `scenario_test.go`. It is empty.
 
 ## Code layout
 

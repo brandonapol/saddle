@@ -16,6 +16,10 @@ const NeedsHuman = "needs-human"
 const (
 	DoRetryFix Do = "retry_fix" // the label was taken off the PR of a task that gave up: back to work
 	DoUnlabel  Do = "unlabel"   // take the label off the PR of a task that is no longer giving up
+	// DoCleanUp finishes a task that ended: its running turn is stopped, and
+	// for a closed one the worktree and local branch go, and a killed one's
+	// PR is closed.
+	DoCleanUp Do = "clean_up"
 )
 
 // FailedCheck is one red check as its task is told of it.
@@ -47,6 +51,11 @@ func CIMessage(pr int64, sha string, checks []FailedCheck) string {
 func ConflictMessage(pr int64, base string, files []string) string {
 	return fmt.Sprintf("Your PR #%d conflicts with origin/%s. In your worktree run `git fetch origin && git rebase origin/%s`, "+
 		"resolve the conflicts, and call finish again. The files:\n%s", pr, base, base, strings.Join(files, "\n"))
+}
+
+// Killed is the one comment on the PR of a task that was killed.
+func Killed(task string) string {
+	return fmt.Sprintf("saddle closed this PR because its task %s was killed. `saddle2 retry %s` sends the task back to work and reopens it.", task, task)
 }
 
 // GaveUp is the one comment on the PR of a task that used up its fixes.

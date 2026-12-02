@@ -110,11 +110,11 @@ type pull struct {
 
 // stats is what a run reports.
 type stats struct {
-	rounds, kills, merges, turns int
-	final                        map[string]int // "merged", "blocked: gave_up", ...
-	events                       map[string]int // the audit log, counted by kind and argument
-	calls                        map[string]int // the forge's methods, counted
-	trails                       string         // the events of each ticket that did not merge
+	rounds, kills, locks, merges, turns int
+	final                               map[string]int // "merged", "blocked: gave_up", ...
+	events                              map[string]int // the audit log, counted by kind and argument
+	calls                               map[string]int // the forge's methods, counted
+	trails                              string         // the events of each ticket that did not merge
 }
 
 // harness is one world: a repo with an origin, a state directory, the fake
@@ -142,6 +142,8 @@ type harness struct {
 	mu      sync.Mutex // guards what the engine's goroutines write
 	ticks   []tick
 	steps   int
+	checked int   // publishes that got as far as checking the branch
+	locks   []int // the ones at which the engine dies and leaves index.lock
 	kills   []int
 	applied map[string]int // actions applied since the clock last moved
 	cancel  context.CancelFunc
@@ -203,7 +205,7 @@ func newHarness(t testing.TB, sc scenario) *harness {
 	sh(t, repo, "git checkout -q -b main && echo one > a.txt && git add . && git commit -q -m first && git push -q origin main")
 	sh(t, root, "git clone -q origin.git hand")
 	h := &harness{t: t, sc: sc, root: root, origin: filepath.Join(root, "origin.git"), hand: filepath.Join(root, "hand"),
-		state: filepath.Join(repo, ".saddle2"), kills: slices.Clone(sc.Kills), applied: map[string]int{}, pulls: map[int64]*pull{},
+		state: filepath.Join(repo, ".saddle2"), kills: slices.Clone(sc.Kills), locks: slices.Clone(sc.Locks), applied: map[string]int{}, pulls: map[int64]*pull{},
 		replay: map[int64]core.Task{}, kinds: map[int64]string{}, retried: map[int64]int{}, killed: map[int64]bool{}, once: map[string]bool{},
 		limit: time.Duration(len(sc.Tickets)+10) * time.Hour,
 		clock: &clock{file: filepath.Join(root, "clock"), now: time.UnixMilli(1_700_000_000_000), waiters: map[chan time.Time]time.Time{}}}
@@ -416,10 +418,38 @@ func (h *harness) step(name string) {
 		h.kills = h.kills[1:]
 		h.stats.kills++
 	}
+	lock := false
+	if name == "checked" {
+		h.checked++
+		if lock = len(h.locks) > 0 && h.checked >= h.locks[0]; lock {
+			h.locks, hit = h.locks[1:], true
+			h.stats.locks++
+		}
+	}
 	h.mu.Unlock()
+	if lock {
+		h.plantLocks()
+	}
 	if hit {
 		cancel()         // the loop stops,
 		runtime.Goexit() // and this action goes no further
+	}
+}
+
+// plantLocks leaves what a git killed outright leaves: an index.lock, two
+// minutes old, in the worktree of each task that is being published.
+func (h *harness) plantLocks() {
+	dirs, err := query(h.db, "SELECT worktree FROM tasks WHERE state = 'working' AND reason = 'publishing' AND worktree <> ''", 1)
+	for _, l := range dirs {
+		lock := filepath.Join(filepath.Dir(h.state), ".git", "worktrees", filepath.Base(l[0]), "index.lock")
+		if err = os.WriteFile(lock, nil, 0o600); err == nil {
+			err = os.Chtimes(lock, time.Now().Add(-2*time.Minute), time.Now().Add(-2*time.Minute))
+		}
+	}
+	if err != nil {
+		h.mu.Lock()
+		h.broken = append(h.broken, fmt.Sprintf("planting index.lock: %v", err))
+		h.mu.Unlock()
 	}
 }
 
@@ -557,6 +587,10 @@ func (h *harness) settle() error {
 		if len(broken) > 0 {
 			return errors.New(strings.Join(broken, "\n"))
 		}
+		if done == nil { // the harness stopped it
+			h.start()
+			continue
+		}
 		select {
 		case err := <-done:
 			if err != nil {
@@ -612,7 +646,10 @@ var methods = []string{"OpenPRs", "PR", "CreatePR", "EditPR", "EnableAutoMerge",
 func (h *harness) faults() {
 	in := func(ws []window) bool { return slices.ContainsFunc(ws, func(w window) bool { return w.open(h.round) }) }
 	if down := in(h.sc.Down); down != h.down {
-		h.down = down
+		if h.down = down; down { // and the engine is restarted into the outage
+			h.stop()
+			h.stats.kills++
+		}
 		for _, m := range methods {
 			if h.f.Fail(m, nil); down {
 				h.f.Fail(m, errors.New("gh: request timed out"))
@@ -672,9 +709,14 @@ func (h *harness) owner() error {
 			if err := do("retry", mcp.Args{"task": t.name()}); err != nil {
 				return err
 			}
-		case tk.Fault == "kill" && t.state == "working" && !h.once[fmt.Sprint("kill ", t.ticket)]:
+		case (tk.Fault == "kill" && t.state == "working" || tk.Fault == "killpr" && t.state == "pr_open") && !h.once[fmt.Sprint("kill ", t.ticket)]:
 			h.once[fmt.Sprint("kill ", t.ticket)] = true
 			if err := do("kill", mcp.Args{"task": t.name()}); err != nil {
+				return err
+			}
+		case tk.Fault == "killpr" && t.state == "closed" && !h.once[fmt.Sprint("retry ", t.ticket)]:
+			h.once[fmt.Sprint("retry ", t.ticket)] = true
+			if err := do("retry", mcp.Args{"task": t.name()}); err != nil {
 				return err
 			}
 		}

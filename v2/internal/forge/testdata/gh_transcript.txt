@@ -6,6 +6,10 @@ gh ["api" "graphql" "-F" "owner={owner}" "-F" "name={repo}" "-f" "query=query($o
 gh ["pr" "create" "--head" "saddle/t14" "--base" "main" "--title" "v2: example" "--body" "## Summary\n\nCloses #966" "--draft"]
 # EditPR
 gh ["pr" "edit" "1001" "--title" "new title" "--body" "new body"]
+# ClosePR
+gh ["pr" "close" "1001"]
+# ReopenPR
+gh ["pr" "reopen" "1001"]
 # EnableAutoMerge
 gh ["pr" "merge" "1001" "--auto" "--squash" "--match-head-commit" "c6b7259f"]
 # Merge

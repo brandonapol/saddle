@@ -26,7 +26,7 @@ const (
 // Dos is every action Plan may return.
 var Dos = []Do{DoStartTurn, DoCloseDeadAttempt, DoCreateWorktree, DoPublish, DoSetReason, DoProvidersOut,
 	DoDeliver, DoInterrupt, DoNotifyOwner, DoObservePR, DoRequestMerge, DoCancelMerge, DoUpdateBranch,
-	DoRetryFix, DoUnlabel, DoAutopilot, DoWakeOrchestrator, DoFireLoop, DoTriage}
+	DoRetryFix, DoUnlabel, DoCleanUp, DoAutopilot, DoWakeOrchestrator, DoFireLoop, DoTriage}
 
 // Action is one thing the engine must do. It is data: Plan returns the same
 // action for as long as the stored state still calls for it, so applying
@@ -84,6 +84,9 @@ type ObservedTask struct {
 	Interrupt bool  // one of them asks for the running turn to be stopped
 
 	Attached bool // a human is attached to its session: no turn starts
+	// PRClosed: saddle knows its PR is closed, from when the task was. A task
+	// that was retried since publishes to that PR again, which reopens it.
+	PRClosed bool
 }
 
 // ObservedAttempt is an attempt with no outcome yet.
@@ -106,6 +109,7 @@ type Observation struct {
 	Slots    int            // how many workers may be working at once: the workers setting, else [limits] workers
 	Config   string         // identifies the config: a change resets every backoff
 	Tasks    []ObservedTask // live tasks, oldest first
+	Closed   []ObservedTask // closed tasks that still have a worktree
 	Attempts []ObservedAttempt
 	Retries  []ObservedRetry
 	// What the scheduler routes by, and the reset last recorded for every
@@ -182,7 +186,9 @@ func Plan(o Observation) []Action {
 	has := map[int64]bool{} // tasks with an attempt that has not ended
 	for _, a := range o.Attempts {
 		has[a.Task] = true
-		switch t := tasks[a.Task]; {
+		switch t, live := tasks[a.Task]; {
+		case a.Alive && !live: // its task was killed, or its PR merged or was closed under it
+			add(Action{Do: DoCleanUp, Task: a.Task}, a.ID)
 		case a.Alive && t.Interrupt && !t.Attached: // attach stops the turn itself
 			add(Action{Do: DoInterrupt, Task: a.Task, Attempt: a.ID}, a.ID)
 		case a.Alive, !a.Started && t.Attached: // an attached task's turn waits
@@ -190,6 +196,11 @@ func Plan(o Observation) []Action {
 			add(Action{Do: DoStartTurn, Task: a.Task, Attempt: a.ID}, t.Reason, t.Since)
 		default:
 			add(Action{Do: DoCloseDeadAttempt, Task: a.Task, Attempt: a.ID}, a.ID)
+		}
+	}
+	for _, t := range o.Closed {
+		if !has[t.ID] { // once its turn has stopped and its attempt is closed
+			add(Action{Do: DoCleanUp, Task: t.ID}, t.Worktree)
 		}
 	}
 	prs := o.prActions()

@@ -393,6 +393,11 @@ func (g *GitHub) Issue(ctx context.Context, n int64) (Issue, error) {
 	return node.issue(), err
 }
 
+func (g *GitHub) ClosePR(ctx context.Context, n int64) error { return g.do(ctx, "pr", "close", num(n)) }
+func (g *GitHub) ReopenPR(ctx context.Context, n int64) error {
+	return g.do(ctx, "pr", "reopen", num(n))
+}
+
 func (g *GitHub) CloseIssue(ctx context.Context, n int64) error {
 	return g.do(ctx, "issue", "close", num(n))
 }
