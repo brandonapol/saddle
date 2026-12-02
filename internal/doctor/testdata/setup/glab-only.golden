@@ -1,8 +1,0 @@
-STATUS  CHECK         DETAIL
-ok      git provider  GitLab (gitlab.com) via glab 1.80.0 (2026-09-01), logged in to gitlab.com
-ok      claude        claude 1.0.0 (fake)
-ok      agent CLIs    harness claude is ready; usable: claude
-
-Next steps:
-  saddle up           open saddle and tell the orchestrator what to work on
-  saddle up epic.md   or hand it an epic: it plans it and shows you the plan first
