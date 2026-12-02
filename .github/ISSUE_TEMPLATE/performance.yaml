@@ -74,7 +74,7 @@ body:
     id: measurements
     attributes:
       label: Measurements
-      description: Times, RSS, token counts, `saddle runq stats` if you have them, how many agents were running.
+      description: Times, RSS, token counts, `saddle usage` if you have it, how many agents were running.
       render: shell
     validations:
       required: true
@@ -89,10 +89,10 @@ body:
     id: claims
     attributes:
       label: Claims
-      description: Path globs this ticket will change, one per line. Autopilot reserves them so disjoint tickets run in parallel. Leave empty and it infers them from the paths named above. See docs/tickets.md.
+      description: Path globs this ticket will change, one per line. Saddle reads them as the ticket's `Touches`: two tasks whose globs overlap do not run at the same time. Leave empty if you cannot tell. See docs/GLOSSARY.md.
       placeholder: |
         internal/autopilot/**
-        docs/tickets.md
+        docs/GLOSSARY.md
   - type: textarea
     id: acceptance
     attributes:

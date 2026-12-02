@@ -48,7 +48,7 @@ body:
       label: Area
       multiple: true
       options:
-        - Claims / hooks (area:coord)
+        - Scheduling / Touches (area:coord)
         - Merge train / push (area:merge)
         - Orchestrator allowlist (area:runner)
         - Config / state store (area:core)

@@ -109,16 +109,16 @@ body:
       label: Flags
       options:
         - label: Found by a real saddle run that went wrong (add the `incident` label)
-        - label: Blocks the merge train or a running task
+        - label: Blocks publishing, merging or a running task
         - label: Workaround exists (describe it above)
   - type: textarea
     id: claims
     attributes:
       label: Claims
-      description: Path globs this ticket will change, one per line. Autopilot reserves them so disjoint tickets run in parallel. Leave empty and it infers them from the paths named above. See docs/tickets.md.
+      description: Path globs this ticket will change, one per line. Saddle reads them as the ticket's `Touches`: two tasks whose globs overlap do not run at the same time. Leave empty if you cannot tell. See docs/GLOSSARY.md.
       placeholder: |
         internal/autopilot/**
-        docs/tickets.md
+        docs/GLOSSARY.md
   - type: textarea
     id: acceptance
     attributes:

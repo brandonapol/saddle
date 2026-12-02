@@ -1,6 +1,7 @@
 # ADR 0010: Unattended workers run headless, one invocation per attempt, with a typed result
 
-- Status: Proposed
+- Status: Superseded by [ADR 0013](0013-saddle-v2.md), which accepts it in a stronger
+  form (every turn is headless; there is no attended tmux mode). Was: Proposed
 - Issue: #804. Related: ADR 0004 (I5, cluster C6), ADR 0009, #827, #826,
   #780, #781, #782, #786, #790, #798
 

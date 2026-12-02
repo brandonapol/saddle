@@ -1,6 +1,7 @@
 # ADR 0003: Landing opens the PR; only merged into base is done
 
-- Status: Superseded by [ADR 0012](0012-branches-are-the-truth.md)
+- Status: Superseded by [ADR 0012](0012-branches-are-the-truth.md), and that by [ADR 0013](0013-saddle-v2.md)
+  (there is no landing step; merged is still the only done)
 - Issue: #819. Related: #805 (glossary and ADRs), #779 (prgraph engine)
 
 ## Context
