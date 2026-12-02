@@ -310,20 +310,24 @@ only those six events, one `end` at most and nothing after it.
     and deleting a branch fails. The sandbox has no network, so `gh` fails.
     The orchestrator gets a permission profile, everything read-only with
     the network on, so it reads git and `gh`; `--sandbox read-only` has no
-    network. The profile alone does not keep it from editing (#1025): when
-    the sandbox refuses a write, codex asks for approval, and an owner whose
-    own config has `approvals_reviewer = "auto_review"` has a reviewer that
-    grants it, after which the command, or codex's file-edit tool, writes
-    outside the sandbox. So the orchestrator's turn also carries
-    `approval_policy="never"`: a command's write fails as "Read-only file
-    system" and the edit tool's as "patch rejected: writing is blocked by
-    read-only sandbox". Under "never" codex refuses an MCP tool that wants
-    approval too, so the turn approves saddle's own
+    network. A sandbox alone holds neither role (#1025): when it refuses a
+    write, codex asks for approval, and an owner whose own config has
+    `approvals_reviewer = "auto_review"` has a reviewer that grants it,
+    after which the command, or codex's file-edit tool, writes outside the
+    sandbox: a real worker wrote a file in the main checkout that way. So
+    every turn carries `approval_policy="never"`: a command's write outside
+    what the sandbox allows fails as "Read-only file system", the edit
+    tool's as "patch rejected", and a push that drops saddle's own guard
+    cannot reach the network. Under "never" codex refuses an MCP tool that
+    wants approval too, so the turn approves saddle's own
     (`mcp_servers.saddle.default_tools_approval_mode="approve"`). All of it
-    is `-c` overrides; the owner's config is not written. Checked on real
-    turns of codex-cli 0.172.0 (`TestRealOrchestratorTurns`). A worker's
-    turn names no approval policy, so the owner's reviewer may still let a
-    worker's command out of its sandbox.
+    is `-c` overrides; the owner's config is not written. The policy comes
+    before `[providers.codex] args`, and codex reads the later `-c`, so an
+    owner whose work needs an approval (a check that fetches from the
+    network, say, which the sandbox refused before as it does now) sets
+    `args = ["-c", 'approval_policy="on-request"']` and takes the reviewer
+    back. Checked on real turns of codex-cli 0.172.0
+    (`TestRealOrchestratorTurns`, `TestRealWorkerTurns`).
   - **grok**: the same rules as claude, not yet checked on a real turn.
 - **config.toml is read again when its mtime changes**, at the start of a
   tick. A file that does not load keeps the last good config, and the error
