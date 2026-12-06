@@ -38,11 +38,16 @@ type Forge interface {
 	// never past them. It fails if the PR's head is no longer headSHA.
 	Merge(ctx context.Context, n int64, headSHA string, method Method) error
 	// UpdateBranch brings a PR that is behind base up to date on the forge,
-	// by rebase or by a merge commit.
+	// by rebase or by a merge commit. A forge that can only rebase does.
 	UpdateBranch(ctx context.Context, n int64, rebase bool) error
+	// AddLabel, RemoveLabel and Comment are about a PR. AddIssueLabel and
+	// CommentIssue are the same about an issue: not every forge numbers the
+	// two in one run.
 	AddLabel(ctx context.Context, n int64, label string) error
 	RemoveLabel(ctx context.Context, n int64, label string) error
 	Comment(ctx context.Context, n int64, body string) error
+	AddIssueLabel(ctx context.Context, n int64, label string) error
+	CommentIssue(ctx context.Context, n int64, body string) error
 	// FailedCheckLog returns the last maxBytes of the failed steps of one
 	// check on a PR.
 	FailedCheckLog(ctx context.Context, n int64, check string, maxBytes int) (string, error)

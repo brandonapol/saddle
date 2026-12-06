@@ -389,6 +389,15 @@ func (f *Forge) RemoveLabel(_ context.Context, n int64, label string) error {
 	return f.act("RemoveLabel", func() error { f.label(n, label, Actor, false); return nil }, n, label)
 }
 
+// An issue and a PR share one run of numbers here, as on GitHub.
+func (f *Forge) AddIssueLabel(ctx context.Context, n int64, label string) error {
+	return f.AddLabel(ctx, n, label)
+}
+
+func (f *Forge) CommentIssue(ctx context.Context, n int64, body string) error {
+	return f.Comment(ctx, n, body)
+}
+
 // Comment only records the call; read it back from Calls.
 func (f *Forge) Comment(_ context.Context, n int64, body string) error {
 	return f.act("Comment", func() error { return nil }, n, body)

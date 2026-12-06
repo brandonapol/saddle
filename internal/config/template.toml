@@ -35,7 +35,7 @@ fix_attempts = 2                       # fixes per PR before the task is blocked
 #required = ["test", "lint"]           # or "forge"; unset = the checks the forge requires, or all when it requires none
 
 [forge]
-cli = "gh"                             # "gh" | "none" (no forge: tasks come only from spawn)
+cli = "gh"                             # "gh" (GitHub) | "glab" (GitLab) | "none" (no forge: tasks come only from spawn)
 interval = "30s"                       # how often the forge is observed
 
 [tickets]

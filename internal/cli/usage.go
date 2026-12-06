@@ -11,6 +11,7 @@ import (
 
 	"github.com/brandonapol/saddle/internal/config"
 	"github.com/brandonapol/saddle/internal/core"
+	"github.com/brandonapol/saddle/internal/forge"
 	"github.com/brandonapol/saddle/internal/git"
 	"github.com/brandonapol/saddle/internal/store"
 	"github.com/brandonapol/saddle/internal/triage"
@@ -43,7 +44,15 @@ func runInit(e *Env) error {
 	if err != nil {
 		return err
 	}
-	if err := store.Init(dir, config.Template()); err != nil {
+	// A new config's base is origin's default branch, so a repo on master
+	// needs no hand edit. One that is there already is left as it is.
+	// Its forge CLI is the one for origin's host: glab on GitLab.
+	origin := git.Repo{Dir: repo}
+	cli := forge.GH
+	if u := origin.OriginURL(context.Background()); u != "" {
+		cli = forge.CLIFor(u)
+	}
+	if err := store.Init(dir, config.TemplateFor(origin.DefaultBranch(context.Background()), cli)); err != nil {
 		return err
 	}
 	_, err = fmt.Fprintf(e.Stdout, "%s is ready: config.toml there holds every setting. Next: `saddle spawn` creates a task, `saddle up` shows them.\n", dir)

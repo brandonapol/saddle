@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -43,7 +44,8 @@ type DoctorFacts struct {
 	Base, BaseErr, PushErr  string // the base branch; why origin lacks it; why origin refuses a push
 	Providers               []ProviderFacts
 	Forge                   bool     // false: [forge] cli = "none", and nothing below is read
-	GHErr, SettingsErr      string   // gh is missing or signed out; the repo's settings could not be read
+	CLI, OriginCLI          string   // [forge] cli; the CLI for origin's host, "" with no origin
+	GHErr, SettingsErr      string   // the CLI is missing or signed out; the repo's settings could not be read
 	Scopes                  []string // the token's scopes
 	ScopesKnown, Workflows  bool     // false: a token that reports no scopes; the repo has workflow files
 	Automerge               bool     // the automerge mode is on
@@ -116,8 +118,23 @@ func NetworkChecks(f DoctorFacts) []Check {
 	if !f.Forge {
 		return out
 	}
-	if out = append(out, verdict("forge", "gh is signed in", f.GHErr != "", "fail", f.GHErr, "install gh and run `gh auth login`")); f.GHErr != "" {
+	cli := cmp.Or(f.CLI, "gh")
+	// Each CLI reaches one kind of host. Only a GitLab host is told from its
+	// name, so gh is never asked for in glab's place.
+	if f.OriginCLI != "" && f.OriginCLI != cli && f.OriginCLI != "gh" {
+		return append(out, Check{Name: "forge", Status: "fail", Detail: "origin is on GitLab, and [forge] cli is " + cli + ", which cannot reach it",
+			Fix: `set [forge] cli = "` + f.OriginCLI + `" in config.toml`})
+	}
+	if out = append(out, verdict("forge", cli+" is signed in", f.GHErr != "", "fail", f.GHErr, "install "+cli+" and run `"+cli+" auth login`")); f.GHErr != "" {
 		return out
+	}
+	if cli != "gh" { // GitLab: the token reports no scopes, auto-merge needs no setting, and no check is required by name
+		if f.SettingsErr != "" {
+			return append(out, verdict("repo settings", "", true, "fail", f.SettingsErr, "see that `"+cli+" repo view` works in this checkout"))
+		}
+		return append(out,
+			verdict("reviews", "none required", f.Reviews > 0, "warn",
+				fmt.Sprintf("%s requires %d approvals, and saddle cannot give them", f.Base, f.Reviews), "have someone approve each merge request, or stop requiring approvals"))
 	}
 	var missing []string
 	if !slices.Contains(f.Scopes, "repo") && !slices.Contains(f.Scopes, "public_repo") {

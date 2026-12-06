@@ -50,7 +50,7 @@ func (e *Engine) observeForge(ctx context.Context, _ core.Action) error {
 		}
 		all := len(names) == 0 && !ci.Forge
 		read.Direct = len(set.RequiredChecks) == 0 && !set.MergeQueue && !ci.Forge
-		read.Serial = set.UpToDate && !set.MergeQueue && !read.Direct
+		read.Serial = set.UpToDate && !set.MergeQueue
 		base, err := e.o.Forge.BaseChecks(ctx)
 		if err != nil {
 			return err

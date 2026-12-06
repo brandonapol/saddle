@@ -21,7 +21,8 @@ train, stacked PRs) is at the tag `v0.1.0`. If you used that one, read
 
 ## Install
 
-You need Go 1.27, git, the GitHub CLI (`gh`, signed in), and at least one
+You need Go 1.27, git, the CLI of your git host, signed in (`gh` for GitHub,
+`glab` for GitLab: [docs/gitlab.md](docs/gitlab.md)), and at least one
 agent CLI that is signed in: `claude`, `codex` or `grok`.
 
 ```sh
@@ -187,7 +188,8 @@ Words that changed meaning or went away are listed at the end of
 
 - **Stacked PRs.** Every PR targets main. A task that depends on another
   waits for it to merge.
-- **GitLab.** GitHub only, through `gh`. The forge interface is still there.
+- **Git hosts other than GitHub and GitLab.** Each is one more
+  implementation of the forge interface (ADR 0001).
 - **Grok, until verified.** The driver is in, but it has not been checked
   against a signed-in CLI (#1000), so saddle does not route to it unless a
   task names it.
