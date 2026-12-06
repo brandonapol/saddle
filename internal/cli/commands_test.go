@@ -19,6 +19,7 @@ import (
 	"github.com/brandonapol/saddle/internal/config"
 	"github.com/brandonapol/saddle/internal/core"
 	"github.com/brandonapol/saddle/internal/driver"
+	"github.com/brandonapol/saddle/internal/forge"
 	"github.com/brandonapol/saddle/internal/store"
 	"github.com/brandonapol/saddle/internal/turn"
 )
@@ -431,16 +432,19 @@ func TestMCPSaysOnceWhyItCannotStart(t *testing.T) {
 }
 
 // init in a checkout whose origin's default branch is not main writes that
-// branch as [repo] base, so doctor's base check needs no hand edit (#1040).
-// Without an origin HEAD to read, the template's main stands.
+// branch as [repo] base, and for an origin on GitLab it writes glab as
+// [forge] cli, so doctor needs no hand edit (#1040). Without an origin HEAD
+// to read, the template's main stands; on GitHub the config is the template.
 func TestInitWritesOriginsDefaultBranchAsBase(t *testing.T) {
-	for name, tc := range map[string]struct{ head, want string }{
-		"master": {"master", "master"}, "main": {"main", "main"}, "no origin HEAD": {"", "main"},
+	const gitlab, github = "git@gitlab.com:group/project.git", "git@github.com:group/project.git"
+	for name, tc := range map[string]struct{ origin, head, want, cli string }{
+		"master": {gitlab, "master", "master", forge.GLab}, "main": {gitlab, "main", "main", forge.GLab}, "no origin HEAD": {gitlab, "", "main", forge.GLab},
+		"github": {github, "main", "main", forge.GH}, "github on master": {github, "master", "master", forge.GH},
 	} {
 		t.Run(name, func(t *testing.T) {
 			repo := t.TempDir()
 			script := "git init -q -b work . && git -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m first" +
-				" && git remote add origin git@gitlab.com:group/project.git"
+				" && git remote add origin " + tc.origin
 			if tc.head != "" {
 				script += " && git update-ref refs/remotes/origin/" + tc.head + " HEAD" +
 					" && git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/" + tc.head
@@ -454,11 +458,11 @@ func TestInitWritesOriginsDefaultBranchAsBase(t *testing.T) {
 			t.Chdir(repo)
 			ok(t, "init")
 			cfg, err := config.Load(filepath.Join(repo, ".saddle"))
-			if err != nil || cfg.Repo.Base != tc.want {
-				t.Fatalf("[repo] base = %q (%v), want %q", cfg.Repo.Base, err, tc.want)
+			if err != nil || cfg.Repo.Base != tc.want || cfg.Forge.CLI != tc.cli {
+				t.Fatalf("[repo] base = %q and [forge] cli = %q (%v), want %q and %q", cfg.Repo.Base, cfg.Forge.CLI, err, tc.want, tc.cli)
 			}
 			text, _ := os.ReadFile(filepath.Join(repo, ".saddle", "config.toml"))
-			if tc.want == "main" && string(text) != config.Template() {
+			if name == "github" && string(text) != config.Template() {
 				t.Error("config.toml is not the template")
 			}
 		})

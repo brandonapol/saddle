@@ -120,8 +120,9 @@ func (o Observation) prActions() map[int64]Action {
 		case !running(i):
 		case f.Direct:
 			// Twice green: the reason says so since before this read. One
-			// read can fall between two jobs of the same CI run.
-			if t.Reason == "queue" && f.At > t.Since {
+			// read can fall between two jobs of the same CI run. A PR that
+			// is behind where base must be in it is updated first, below.
+			if t.Reason == "queue" && f.At > t.Since && (!f.Serial || !p.Behind) {
 				a.Do, a.Arg = DoRequestMerge, "now"
 			}
 		case !p.AutoMerge && !p.InQueue:

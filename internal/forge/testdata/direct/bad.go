@@ -5,3 +5,5 @@ package direct
 import "os/exec"
 
 func merge() error { return exec.Command("gh", "pr", "merge", "1").Run() }
+
+func rebase() error { return exec.Command("glab", "api", "x").Run() }

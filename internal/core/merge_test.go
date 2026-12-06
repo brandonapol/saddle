@@ -118,6 +118,11 @@ func TestPlanKeepsPRsMoving(t *testing.T) {
 			[]ObservedTask{open(1, "queue")}, forge{At: at, Direct: true, PRs: []ObservedPR{pr(1, "passed")}}, "request_merge:t1(now)"},
 		{"but not for a held PR, one in review, or with automerge off", true,
 			[]ObservedTask{open(1, "review")}, forge{At: at, Direct: true, PRs: []ObservedPR{pr(1, "passed")}}, ""},
+		{"where base must be in a PR too (a fast-forward project), a green one that is behind is updated, not merged", false,
+			[]ObservedTask{open(1, "queue")}, forge{At: at, Direct: true, Serial: true, PRs: []ObservedPR{pr(1, "passed behind")}}, "update_branch:t1()"},
+		{"and one at a time: the one that is up to date merges, the one behind it waits", false,
+			[]ObservedTask{open(1, "queue"), open(2, "queue")},
+			forge{At: at, Direct: true, Serial: true, PRs: []ObservedPR{pr(1, "passed"), pr(2, "passed behind")}}, "request_merge:t1(now)"},
 	} {
 		o := Observation{Tasks: c.tasks, Forge: c.forge, Automerge: !c.off}
 		if got := prBrief(Plan(o)); got != c.want {

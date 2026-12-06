@@ -78,7 +78,7 @@ type (
 		Names []string
 	}
 	Forge struct {
-		CLI      string        `toml:"cli"`      // "gh" or "none"
+		CLI      string        `toml:"cli"`      // "gh" (GitHub), "glab" (GitLab) or "none"
 		Interval time.Duration `toml:"interval"` // how often the forge is observed
 	}
 	Tickets struct {
@@ -130,12 +130,17 @@ var template string
 func Template() string { return template }
 
 // TemplateFor is Template with [repo] base set to the checkout's default
-// branch. An empty base leaves the default.
-func TemplateFor(base string) string {
-	if base == "" {
-		return template
+// branch and [forge] cli to the CLI for origin's host. An empty one leaves
+// the default.
+func TemplateFor(base, cli string) string {
+	t := template
+	if base != "" {
+		t = strings.Replace(t, `base = "main"`, fmt.Sprintf("base = %q", base), 1)
 	}
-	return strings.Replace(template, `base = "main"`, fmt.Sprintf("base = %q", base), 1)
+	if cli != "" {
+		t = strings.Replace(t, `cli = "gh"`, fmt.Sprintf("cli = %q", cli), 1)
+	}
+	return t
 }
 
 const wantDuration = `want a Go duration string such as "90s", "20m" or "5h"`
@@ -201,7 +206,7 @@ func parse(text string) (Config, error) {
 	for key, e := range map[string][]string{ // each key's value, then the values it accepts
 		"repo.attribution": {c.Repo.Attribution, "", "none", "allowed"},
 		"merge.method":     {c.Merge.Method, "", "merge", "squash", "rebase"},
-		"forge.cli":        {c.Forge.CLI, "gh", "none"},
+		"forge.cli":        {c.Forge.CLI, "gh", "glab", "none"},
 		"infinite.approve": {c.Infinite.Approve, "", "owner"},
 	} {
 		if !slices.Contains(e[1:], e[0]) {

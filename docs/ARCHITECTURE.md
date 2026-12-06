@@ -1050,4 +1050,5 @@ database. Its branches and worktrees are reported and left alone.
 1. No stacked PRs in v0.2.0: `after` waits for the merge. Acceptable?
 2. Infinite mode files and approves its own tickets by default. Or `owner`?
 3. GitHub only at v0.2.0 (the forge interface stays). GitLab later?
+   Answered in #1040: GitLab is in, over `glab` (ADR 0001, docs/gitlab.md).
 4. Gemini and opencode drivers are out of v0.2.0. Wanted sooner?

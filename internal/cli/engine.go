@@ -69,8 +69,8 @@ func runEngine(e *Env) error {
 		o := engine.Options{StateDir: dir, Build: e.Build, Config: cfg, Wait: *wait, Log: e.Stderr,
 			Repo: git.Repo{Dir: repo, Base: cfg.Repo.Base, Worktrees: filepath.Join(dir, "worktrees"),
 				Setup: cfg.Worktree.Setup, Include: cfg.Worktree.Include, Regenerate: cfg.Merge.Regenerate}}
-		if cfg.Forge.CLI != "none" {
-			o.Forge = forge.NewGitHub(repo, "saddle/", forge.ExecGH)
+		if f := forge.New(cfg.Forge.CLI, repo, "saddle/", nil); f != nil {
+			o.Forge = f
 		}
 		o.Jev = triage.HTTP{}
 		o.Preflight = func(ctx context.Context) { _, _ = preflight(ctx, s, dir, cfg) }

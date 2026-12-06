@@ -197,7 +197,7 @@ func TestErrorsNameTheKeyAndWhatIsAccepted(t *testing.T) {
 		"bad provider duration":     {"[providers.local]\nwindow = 5\n", []string{"providers.local.window", "want a Go duration string"}},
 		"bad attribution":           {"[repo]\nattribution = \"some\"\n", []string{`repo.attribution = "some"`, `"none"`, `"allowed"`}},
 		"bad merge method":          {"[merge]\nmethod = \"ff\"\n", []string{`merge.method = "ff"`, `"merge"`, `"squash"`, `"rebase"`}},
-		"bad forge cli":             {"[forge]\ncli = \"glab\"\n", []string{`forge.cli = "glab"`, `"gh"`, `"none"`}},
+		"bad forge cli":             {"[forge]\ncli = \"hub\"\n", []string{`forge.cli = "hub"`, `"gh"`, `"glab"`, `"none"`}},
 		"bad infinite approve":      {"[infinite]\napprove = \"me\"\n", []string{`infinite.approve = "me"`, `"owner"`}},
 		"bad ci required":           {"[ci]\nrequired = \"all\"\n", []string{"ci.required = all", `"forge"`, "a list of check names"}},
 		"ci required of numbers":    {"[ci]\nrequired = [1]\n", []string{"ci.required", "a list of check names"}},

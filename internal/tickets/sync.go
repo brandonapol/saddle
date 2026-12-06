@@ -189,10 +189,10 @@ func ticket(ctx context.Context, f forge.Forge, label string, is forge.Issue, ol
 		return t, nil
 	}
 	t.State, t.Reason = NeedsHuman, gaveUp
-	if err := f.AddLabel(ctx, is.Number, NeedsHuman); err != nil {
+	if err := f.AddIssueLabel(ctx, is.Number, NeedsHuman); err != nil {
 		return t, err
 	}
-	return t, f.Comment(ctx, is.Number, fmt.Sprintf("saddle made %d tasks for this ticket and each ended closed. "+
+	return t, f.CommentIssue(ctx, is.Number, fmt.Sprintf("saddle made %d tasks for this ticket and each ended closed. "+
 		"Remove the `%s` label to let it try again.", closed, NeedsHuman))
 }
 

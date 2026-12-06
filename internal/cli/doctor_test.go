@@ -302,3 +302,63 @@ func TestDoctorPutsASignedOutProviderOutAndBringsItBack(t *testing.T) {
 		t.Errorf("no verified provider can run a turn: codex is %+v, claude %+v", checks["provider codex"], checks["provider claude"])
 	}
 }
+
+// A repo on GitLab (#1040). With the config an older init wrote, cli = "gh",
+// doctor says the one line to change and never runs gh. With glab it asks
+// glab who is signed in and for the project's settings, and nothing fails.
+func TestDoctorOnAGitLabRepo(t *testing.T) {
+	m := newMachine(t)
+	repo := filepath.Dir(m.state)
+	m.sh(t, repo, "git remote set-url origin file://gitlab.localhost"+m.origin)
+	checks := m.doctor(t, 1)
+	if c := checks["forge"]; c.Status != "fail" || c.Detail != "origin is on GitLab, and [forge] cli is gh, which cannot reach it" || c.Fix != `set [forge] cli = "glab" in config.toml` {
+		t.Errorf("forge is %+v", c)
+	}
+	if _, ok := checks["repo settings"]; ok || len(m.asked) != 0 {
+		t.Errorf("doctor went on to ask gh (%q) about a GitLab repo: %+v", m.asked, checks)
+	}
+
+	if err := os.WriteFile(filepath.Join(m.state, "config.toml"), []byte("[repo]\ncheck = \"true --all\"\n[forge]\ncli = \"glab\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	approvals := "[]"
+	askForge = func(_ context.Context, _ string, args ...string) ([]byte, error) {
+		m.asked = append(m.asked, strings.Join(args, " "))
+		switch args[1] {
+		case "user":
+			return []byte(`{"username":"ann"}`), m.signedIn
+		case "projects/:id":
+			return []byte(`{"path_with_namespace":"group/project","default_branch":"main","merge_method":"ff","squash_option":"default_off"}`), nil
+		case "projects/:id/approval_rules":
+			return []byte(approvals), nil
+		}
+		return []byte("{}"), nil
+	}
+	checks = m.doctor(t, 0)
+	for name, c := range checks {
+		if c.Status != "ok" {
+			t.Errorf("%s is %+v; want nothing failing or warning", name, c)
+		}
+	}
+	if checks["forge"].Detail != "glab is signed in" || checks["reviews"].Detail != "none required" {
+		t.Errorf("checks say %+v", checks)
+	}
+	for _, github := range []string{"forge scopes", "auto-merge", "required checks", "signed commits"} {
+		if c, ok := checks[github]; ok {
+			t.Errorf("%s is a GitHub check, and doctor ran it on GitLab: %+v", github, c)
+		}
+	}
+	if got := strings.Join(m.asked, "; "); got != "api user; api projects/:id; api projects/:id/protected_branches/main; api projects/:id/approval_rules" {
+		t.Errorf("glab was asked %q", got)
+	}
+	// Approvals saddle cannot give are a warning, and a glab that is signed
+	// out is named with glab's own fix.
+	approvals = `[{"approvals_required":2}]`
+	if c := m.doctor(t, 0)["reviews"]; c.Status != "warn" || c.Detail != "main requires 2 approvals, and saddle cannot give them" {
+		t.Errorf("reviews is %+v", c)
+	}
+	m.signedIn = errors.New("glab api: exit status 1: 401 Unauthorized")
+	if c := m.doctor(t, 1)["forge"]; c.Status != "fail" || c.Fix != "install glab and run `glab auth login`" {
+		t.Errorf("forge, signed out, is %+v", c)
+	}
+}

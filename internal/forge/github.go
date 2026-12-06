@@ -18,28 +18,72 @@ import (
 	"time"
 )
 
-// Runner runs gh with args in dir and returns what it printed. Tests inject
-// one so they never reach the network.
+// Runner runs the forge's CLI with args in dir and returns what it printed.
+// Tests inject one so they never reach the network.
 type Runner func(ctx context.Context, dir string, args ...string) ([]byte, error)
 
-// ExecGH is the Runner that runs the gh binary. It is the only place in v2
-// that does.
-func ExecGH(ctx context.Context, dir string, args ...string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, "gh", args...)
-	cmd.Dir = dir
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	out, err := cmd.Output()
-	if err != nil {
-		return out, fmt.Errorf("gh %s: %w: %s", strings.Join(args[:min(2, len(args))], " "), err, strings.TrimSpace(stderr.String()))
+// The CLIs a forge is reached through: what [forge] cli names.
+const (
+	GH   = "gh"
+	GLab = "glab"
+)
+
+// Exec is the Runner that runs the CLI's binary. It is the only place that
+// runs one.
+func Exec(cli string) Runner {
+	return func(ctx context.Context, dir string, args ...string) ([]byte, error) {
+		cmd := exec.CommandContext(ctx, cli, args...)
+		cmd.Dir = dir
+		var stderr bytes.Buffer
+		cmd.Stderr = &stderr
+		out, err := cmd.Output()
+		if err != nil {
+			return out, fmt.Errorf("%s %s: %w: %s", cli, strings.Join(args[:min(2, len(args))], " "), err, strings.TrimSpace(stderr.String()))
+		}
+		return out, nil
 	}
-	return out, nil
 }
 
-// Auth asks the forge who gh is signed in as and returns the token's scopes.
-// An error means gh is missing or signed out. A fine-grained token reports
-// no scopes: known is false. It only reads.
-func Auth(ctx context.Context, run Runner, dir string) (scopes []string, known bool, err error) {
+// New returns the forge that cli reaches for the repo checked out at dir, or
+// nil for any other value ("none": there is no forge). OpenPRs lists the PRs
+// whose head branch starts with prefix. A nil run is the CLI itself.
+func New(cli, dir, prefix string, run Runner) Forge {
+	switch cli {
+	case GH:
+		return NewGitHub(dir, prefix, run)
+	case GLab:
+		return NewGitLab(dir, prefix, run)
+	}
+	return nil
+}
+
+// CLIFor is the CLI for the host of a remote's URL: glab when its name says
+// GitLab, else gh. A GitLab under another name is set in [forge] cli.
+func CLIFor(remote string) string {
+	host := "" // a path on this machine has none
+	if u, err := url.Parse(remote); err == nil && u.Host != "" {
+		host = u.Hostname()
+	} else if before, _, ok := strings.Cut(remote, ":"); ok && !strings.Contains(before, "/") { // git@host:path
+		host = before[strings.LastIndex(before, "@")+1:]
+	}
+	if strings.Contains(strings.ToLower(host), "gitlab") {
+		return GLab
+	}
+	return GH
+}
+
+// Auth asks the forge who the CLI is signed in as. An error means the CLI is
+// missing or signed out. On GitHub it returns the token's scopes too; a
+// fine-grained token reports none, and nor does GitLab: known is false. It
+// only reads.
+func Auth(ctx context.Context, cli string, run Runner, dir string) (scopes []string, known bool, err error) {
+	if run == nil {
+		run = Exec(cli)
+	}
+	if cli != GH {
+		_, err = run(ctx, dir, "api", "user")
+		return nil, false, err
+	}
 	out, err := run(ctx, dir, "api", "-i", "user")
 	for line := range strings.Lines(string(out)) {
 		if k, v, ok := strings.Cut(line, ":"); ok && strings.EqualFold(k, "X-Oauth-Scopes") {
@@ -60,10 +104,10 @@ type GitHub struct {
 }
 
 // NewGitHub returns the forge for the repo checked out at dir. OpenPRs lists
-// the PRs whose head branch starts with prefix. A nil run is ExecGH.
+// the PRs whose head branch starts with prefix. A nil run is gh.
 func NewGitHub(dir, prefix string, run Runner) *GitHub {
 	if run == nil {
-		run = ExecGH
+		run = Exec(GH)
 	}
 	return &GitHub{dir: dir, prefix: prefix, run: run}
 }
@@ -308,6 +352,15 @@ func (g *GitHub) RemoveLabel(ctx context.Context, n int64, label string) error {
 
 func (g *GitHub) Comment(ctx context.Context, n int64, body string) error {
 	return g.api(ctx, "POST", n, "comments", "-f", "body="+body)
+}
+
+// An issue and a PR share one run of numbers and one API here.
+func (g *GitHub) AddIssueLabel(ctx context.Context, n int64, label string) error {
+	return g.AddLabel(ctx, n, label)
+}
+
+func (g *GitHub) CommentIssue(ctx context.Context, n int64, body string) error {
+	return g.Comment(ctx, n, body)
 }
 
 var jobURL = regexp.MustCompile(`/actions/runs/\d+/job/(\d+)`)

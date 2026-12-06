@@ -61,8 +61,9 @@ func init() {
 	}})
 }
 
-// askForge runs the forge's CLI for doctor's two reads. Tests replace it.
-var askForge forge.Runner = forge.ExecGH
+// askForge runs the forge's CLI for doctor's two reads: nil is the CLI
+// itself. Tests replace it.
+var askForge forge.Runner
 
 // said is an error as one line, "" for none.
 func said(err error) string {
@@ -78,7 +79,10 @@ func gather(ctx context.Context, snap store.Snapshot, dir string, cfg config.Con
 	repo := filepath.Dir(dir)
 	g := git.Repo{Dir: repo, Base: cfg.Repo.Base}.Preflight(ctx, network)
 	f := core.DoctorFacts{Git: g.Version, GitErr: said(g.Err), Dirty: g.Dirty, Check: cfg.Repo.Check, Base: cfg.Repo.Base, BaseErr: said(g.Base),
-		PushErr: said(g.Push), Signing: g.Signing, Forge: cfg.Forge.CLI != "none", Automerge: snap.Settings["automerge"].Value == "on"}
+		PushErr: said(g.Push), Signing: g.Signing, Forge: cfg.Forge.CLI != "none", CLI: cfg.Forge.CLI, Automerge: snap.Settings["automerge"].Value == "on"}
+	if origin := (git.Repo{Dir: repo}).OriginURL(ctx); origin != "" {
+		f.OriginCLI = forge.CLIFor(origin)
+	}
 	_, f.Jev = triage.Key()
 	f.V1Hooks, f.V1Branch, f.V1State = g.V1Hooks, g.V1Branch, filepath.Join(repo, store.V1StateDir)
 	if what, _ := store.Foreign(f.V1State); what == "" {
@@ -109,14 +113,17 @@ func gather(ctx context.Context, snap store.Snapshot, dir string, cfg config.Con
 	if !f.Forge {
 		return f
 	}
+	if f.CLI != f.OriginCLI && f.OriginCLI != forge.GH {
+		return f // the wrong CLI for origin's host: asking it says nothing
+	}
 	workflows, _ := filepath.Glob(filepath.Join(repo, ".github", "workflows", "*.y*ml"))
 	var err error
-	f.Workflows = len(workflows) > 0
-	if f.Scopes, f.ScopesKnown, err = forge.Auth(ctx, askForge, repo); err != nil {
+	f.Workflows = len(workflows) > 0 && f.CLI == forge.GH
+	if f.Scopes, f.ScopesKnown, err = forge.Auth(ctx, f.CLI, askForge, repo); err != nil {
 		f.GHErr = said(err)
 		return f
 	}
-	set, err := forge.NewGitHub(repo, "saddle/", askForge).RepoSettings(ctx)
+	set, err := forge.New(f.CLI, repo, "saddle/", askForge).RepoSettings(ctx)
 	f.SettingsErr, f.RepoAutoMerge, f.Reviews, f.CodeOwners = said(err), set.AutoMerge, set.Reviews, set.CodeOwners
 	f.SignedCommits, f.RequiredChecks = set.SignedCommits, len(set.RequiredChecks)
 	return f

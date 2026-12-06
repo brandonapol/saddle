@@ -3,6 +3,47 @@
 - Status: Accepted
 - Issue: #644 (this layer), #647 (the watchers onto it), #645 (GitLab), #646 (provider and CLI detection)
 
+## As it stands in v2 (#1040)
+
+The decision holds: one package, `internal/forge`, is the only one that runs
+a forge's CLI (a test enforces it for `gh` and `glab`), and everything else
+goes through the `forge.Forge` interface. What changed with ADR 0013 is the
+interface itself, which is now the one in `internal/forge/forge.go`, and how
+a provider is chosen. The sections after this one describe v1 and are kept
+for their reasons and for the REST calls.
+
+**Selection.** `[forge] cli` names the CLI and with it the provider: `"gh"`
+is `forge.GitHub`, `"glab"` is `forge.GitLab`, `"none"` is no forge. There is
+no `provider` or `host` key: glab takes the host from the checkout's remote.
+`saddle init` writes `"glab"` when origin's host name says GitLab
+(`forge.CLIFor`) and `"gh"` otherwise; a GitLab under another name is set by
+hand. `forge.New` builds the provider and starts no process. Doctor fails
+with the one line to change when the CLI cannot reach origin's host, asks
+that CLI who is signed in, and runs the GitHub-only checks (token scopes,
+the auto-merge setting, required checks by name, signed commits) on GitHub
+only. Another host is one more implementation of `forge.Forge`, a case in
+`forge.New` and, if its host can be told from its name, in `forge.CLIFor`.
+
+**How GitLab maps onto the interface** (`internal/forge/gitlab.go`, all
+through `glab api`):
+
+| `forge.Forge` | GitLab |
+|---|---|
+| PR and its number | merge request and its `iid` |
+| `PR.Checks` | the jobs of the MR's head pipeline, when that pipeline is of the MR's head commit. A failed `allow_failure` job and a manual job read as skipped |
+| `Settings.RequiredChecks` | always empty: GitLab requires "the pipeline", not checks by name. So saddle counts every job, waits for them itself and then asks for a plain merge (`Direct`), which GitLab still refuses if its own rules are not met |
+| `Settings.UpToDate`, `PR.Behind` | a fast-forward or semi-linear project; `detailed_merge_status` is `need_rebase`. The plan updates such an MR before it asks for the merge, one at a time (`Serial` now applies with `Direct` too) |
+| `UpdateBranch` | the MR's rebase endpoint, whatever `rebase` says: GitLab has no merge-base-in request |
+| `Settings.Methods`, `Merge` | the project's one method (merge commit, or rebase for fast-forward), plus squash unless `squash_option` is `never`, alone if `always`. A merge chooses only `squash` |
+| `EnableAutoMerge` | `merge_when_pipeline_succeeds`; used only with `[ci] required = "forge"` |
+| `PR.Review` | `not_approved` and `discussions_not_resolved` wait on a person; `requested_changes` |
+| `Settings.Reviews`, `Protected` | approval rules and protected branches, best effort: they need a paid plan or more access, and without them the MR's own status still holds it |
+| `Settings.MergeQueue`, `PR.InQueue` | `merge_trains_enabled`; an MR is never reported as in the train |
+| Issues and PRs | numbered apart, so the interface has `AddIssueLabel` and `CommentIssue` beside `AddLabel` and `Comment` |
+| `Issue.Editor` | GraphQL `lastEditedBy`, the one thing REST does not say. Not knowing it is an error: a ticket's text is trusted by who wrote it |
+| `IssueTimeline`, `Permission` | resource label events; the member's access level (Developer is write, Maintainer and Owner are admin) |
+| `Settings.CodeOwners`, `SignedCommits`, `Rate` | not read |
+
 ## Context
 
 Saddle talks to its git host by shelling out to `gh` from many packages:
