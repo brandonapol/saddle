@@ -9,6 +9,7 @@ import (
 	"go/parser"
 	"go/token"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -426,5 +427,40 @@ func TestMCPSaysOnceWhyItCannotStart(t *testing.T) {
 	t.Setenv("SADDLE_ROLE", "")
 	if msg := fails(t, 1, "mcp", "--state", t.TempDir()); strings.Count(msg, "saddle mcp:") != 1 || !strings.Contains(msg, "SADDLE_ROLE") {
 		t.Errorf("mcp printed %q", msg)
+	}
+}
+
+// init in a checkout whose origin's default branch is not main writes that
+// branch as [repo] base, so doctor's base check needs no hand edit (#1040).
+// Without an origin HEAD to read, the template's main stands.
+func TestInitWritesOriginsDefaultBranchAsBase(t *testing.T) {
+	for name, tc := range map[string]struct{ head, want string }{
+		"master": {"master", "master"}, "main": {"main", "main"}, "no origin HEAD": {"", "main"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			repo := t.TempDir()
+			script := "git init -q -b work . && git -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m first" +
+				" && git remote add origin git@gitlab.com:group/project.git"
+			if tc.head != "" {
+				script += " && git update-ref refs/remotes/origin/" + tc.head + " HEAD" +
+					" && git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/" + tc.head
+			}
+			cmd := exec.Command("sh", "-c", script)
+			cmd.Dir = repo
+			cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_SYSTEM="+os.DevNull)
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			t.Chdir(repo)
+			ok(t, "init")
+			cfg, err := config.Load(filepath.Join(repo, ".saddle"))
+			if err != nil || cfg.Repo.Base != tc.want {
+				t.Fatalf("[repo] base = %q (%v), want %q", cfg.Repo.Base, err, tc.want)
+			}
+			text, _ := os.ReadFile(filepath.Join(repo, ".saddle", "config.toml"))
+			if tc.want == "main" && string(text) != config.Template() {
+				t.Error("config.toml is not the template")
+			}
+		})
 	}
 }

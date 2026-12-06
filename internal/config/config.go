@@ -129,6 +129,15 @@ var template string
 // Template is the commented config.toml that init writes: the defaults.
 func Template() string { return template }
 
+// TemplateFor is Template with [repo] base set to the checkout's default
+// branch. An empty base leaves the default.
+func TemplateFor(base string) string {
+	if base == "" {
+		return template
+	}
+	return strings.Replace(template, `base = "main"`, fmt.Sprintf("base = %q", base), 1)
+}
+
 const wantDuration = `want a Go duration string such as "90s", "20m" or "5h"`
 
 // Load reads <stateDir>/config.toml. A missing file is the defaults.

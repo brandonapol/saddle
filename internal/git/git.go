@@ -574,6 +574,17 @@ func v1Hook(path string) bool {
 	return strings.HasPrefix(string(text), "#!/bin/sh\n# saddle refguard:")
 }
 
+// DefaultBranch is the branch origin's HEAD names as this checkout last saw
+// it, or "" when it never did (a checkout that was not cloned). It asks
+// nothing off the machine.
+func (r Repo) DefaultBranch(ctx context.Context) string {
+	head, err := git(ctx, r.Dir, "symbolic-ref", "--short", "refs/remotes/origin/HEAD")
+	if err != nil {
+		return ""
+	}
+	return strings.TrimPrefix(head, "origin/")
+}
+
 // V1Hooks lists, by path, the git hooks v1 wrote in the checkout. They call
 // v1's commands on every commit, push and ref update. A directory that is
 // not the top of a checkout has none.

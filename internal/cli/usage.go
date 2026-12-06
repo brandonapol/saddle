@@ -43,7 +43,9 @@ func runInit(e *Env) error {
 	if err != nil {
 		return err
 	}
-	if err := store.Init(dir, config.Template()); err != nil {
+	// A new config's base is origin's default branch, so a repo on master
+	// needs no hand edit. One that is there already is left as it is.
+	if err := store.Init(dir, config.TemplateFor(git.Repo{Dir: repo}.DefaultBranch(context.Background()))); err != nil {
 		return err
 	}
 	_, err = fmt.Fprintf(e.Stdout, "%s is ready: config.toml there holds every setting. Next: `saddle spawn` creates a task, `saddle up` shows them.\n", dir)
