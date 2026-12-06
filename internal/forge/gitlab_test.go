@@ -55,11 +55,12 @@ const (
 
 func newGLab(t *testing.T) (*GitLab, *glab) {
 	g := &glab{t: t, fail: map[string]error{}, answers: map[string]string{
-		"projects/:id":                    glProjectJSON,
-		"merge_requests?state=opened":     `[` + glMRJSON + `,{"iid":13,"source_branch":"someone/else","state":"opened"}]`,
-		"merge_requests/12":               glMRJSON,
-		"pipelines/90/jobs":               glJobsJSON,
-		"pipelines?per_page=1&ref=master": `[{"id":90}]`,
+		"projects/:id":                glProjectJSON,
+		"merge_requests?state=opened": `[` + glMRJSON + `,{"iid":13,"source_branch":"someone/else","state":"opened"}]`,
+		"merge_requests/12":           glMRJSON,
+		"pipelines/90/jobs":           glJobsJSON,
+		"pipelines/91/jobs":           `[]`,
+		"repository/commits/master":   `{"id":"abc","last_pipeline":{"id":90,"sha":"abc","status":"running"}}`,
 	}}
 	return NewGitLab("/repo", "saddle/", g.run), g
 }
@@ -88,7 +89,12 @@ func TestGitLabReadsAnMRAndItsPipelineAsAPRAndItsChecks(t *testing.T) {
 	}
 	base, err := f.BaseChecks(ctx)
 	if err != nil || len(base) != 5 {
-		t.Errorf("BaseChecks = %v, %v: want the jobs of the latest pipeline on master", base, err)
+		t.Errorf("BaseChecks = %v, %v: want the jobs of the pipeline of master's head", base, err)
+	}
+	// A head that no pipeline ran for has no checks, whatever an older commit's said.
+	g.answers["repository/commits/master"] = `{"id":"def","last_pipeline":null}`
+	if base, err := f.BaseChecks(ctx); err != nil || base != nil {
+		t.Errorf("BaseChecks with no pipeline for the head = %v, %v", base, err)
 	}
 
 	// What an MR says about itself, one field at a time.
@@ -107,6 +113,12 @@ func TestGitLabReadsAnMRAndItsPipelineAsAPRAndItsChecks(t *testing.T) {
 		"no pipeline yet":  {`{"state":"opened","sha":"new"}`, func(p PR) bool { return p.Checks == nil }},
 		"an old pipeline":  {`{"state":"opened","sha":"new","head_pipeline":{"id":90,"sha":"abc"}}`, func(p PR) bool { return p.Checks == nil }},
 		"its own pipeline": {`{"state":"opened","sha":"abc","head_pipeline":{"id":90,"sha":"abc"}}`, func(p PR) bool { return len(p.Checks) == 5 }},
+		// GitLab would not run it, or its YAML is wrong: it failed with no job to blame.
+		"a pipeline that failed with no jobs": {`{"state":"opened","sha":"abc","head_pipeline":{"id":91,"sha":"abc","status":"failed","web_url":"https://gitlab.com/p/91"}}`,
+			func(p PR) bool {
+				return reflect.DeepEqual(p.Checks, []Check{{Name: "pipeline", State: Failed, URL: "https://gitlab.com/p/91"}})
+			}},
+		"a failed pipeline with its failed job": {`{"state":"opened","sha":"abc","head_pipeline":{"id":90,"sha":"abc","status":"failed"}}`, func(p PR) bool { return len(p.Checks) == 5 }},
 	} {
 		g.answers["merge_requests/12"] = c.json
 		if p, err := f.PR(ctx, 12); err != nil || !c.ok(p) {
@@ -201,13 +213,13 @@ func TestGitLabReadsTicketsAndWhoMayApproveThem(t *testing.T) {
 	issue := `{"iid":7,"title":"Do it","description":"the text","state":"opened","web_url":"https://gitlab.com/group/project/-/issues/7","author":{"username":"ann"},"labels":["saddle:ready","bug"]}`
 	g.answers["issues?state=opened&labels=saddle%3Aready"] = `[` + issue + `]`
 	g.answers["projects/:id/issues/7"] = issue
-	g.answers["graphql"] = `{"data":{"project":{"issues":{"nodes":[{"iid":"7","lastEditedBy":{"username":"mallory"}}]}}}}`
+	g.answers["graphql"] = `{"data":{"project":{"workItems":{"nodes":[{"iid":"7","features":{"description":{"lastEditedBy":{"username":"mallory"}}}}]}}}}`
 	want := Issue{Number: 7, Title: "Do it", Body: "the text", URL: "https://gitlab.com/group/project/-/issues/7", Open: true, Author: "ann", Editor: "mallory",
 		Labels: []string{"saddle:ready", "bug"}}
 	if got, err := f.Issues(ctx, "saddle:ready"); err != nil || len(got) != 1 || !reflect.DeepEqual(got[0], want) {
 		t.Errorf("Issues = %+v, %v, want %+v", got, err, want)
 	}
-	if q := g.calls[len(g.calls)-1]; !strings.Contains(q, `project(fullPath:"group/project"){issues(state:opened,labelName:["saddle:ready"],first:100)`) {
+	if q := g.calls[len(g.calls)-1]; !strings.Contains(q, `project(fullPath:"group/project"){workItems(state:opened,labelName:["saddle:ready"],first:100){nodes{iid features{description{lastEditedBy{username}}}}}`) {
 		t.Errorf("the editors were asked for with %q", q)
 	}
 	if got, err := f.Issue(ctx, 7); err != nil || !reflect.DeepEqual(got, want) {
@@ -215,7 +227,7 @@ func TestGitLabReadsTicketsAndWhoMayApproveThem(t *testing.T) {
 	}
 	// Who edited the text decides whether it is trusted: not knowing is an
 	// error, never "nobody".
-	g.answers["graphql"] = `{"data":{"project":{"issues":{"nodes":[]}}}}`
+	g.answers["graphql"] = `{"data":{"project":{"workItems":{"nodes":[]}}}}`
 	if _, err := f.Issue(ctx, 7); err == nil {
 		t.Error("an issue whose editor GitLab did not report was read without an error")
 	}
@@ -223,9 +235,27 @@ func TestGitLabReadsTicketsAndWhoMayApproveThem(t *testing.T) {
 	if _, err := f.Issues(ctx, "saddle:ready"); err == nil {
 		t.Error("issues whose editors GitLab did not report were read without an error")
 	}
-	g.answers["graphql"] = `{"data":{"project":{"issues":{"nodes":[{"iid":"7","lastEditedBy":null}]}}}}`
+	g.answers["graphql"] = `{"data":{"project":{"workItems":{"nodes":[{"iid":"7","features":{"description":null}}]}}}}`
+	if _, err := f.Issue(ctx, 7); err == nil {
+		t.Error("an issue with no description to ask about was read without an error")
+	}
+	g.answers["graphql"] = `{"data":{"project":{"workItems":{"nodes":[{"iid":"7","features":{"description":{"lastEditedBy":null}}}]}}}}`
 	if got, err := f.Issue(ctx, 7); err != nil || got.Editor != "" {
 		t.Errorf("an issue nobody edited: editor %q, %v", got.Editor, err)
+	}
+	// A GitLab before 19.7 has no features: the same is asked of widgets.
+	g.fail["features{"] = errors.New("glab: Field 'features' doesn't exist on type 'WorkItem'")
+	g.answers["widgets{"] = `{"data":{"project":{"workItems":{"nodes":[{"iid":"7","widgets":[{},{"lastEditedBy":{"username":"mallory"}},{}]}]}}}}`
+	if got, err := f.Issue(ctx, 7); err != nil || got.Editor != "mallory" {
+		t.Errorf("on an older GitLab: editor %q, %v", got.Editor, err)
+	}
+	g.answers["widgets{"] = `{"data":{"project":{"workItems":{"nodes":[{"iid":"7","widgets":[{},{"lastEditedBy":null}]}]}}}}`
+	if got, err := f.Issue(ctx, 7); err != nil || got.Editor != "" {
+		t.Errorf("on an older GitLab, an issue nobody edited: editor %q, %v", got.Editor, err)
+	}
+	g.answers["widgets{"] = `{"data":{"project":{"workItems":{"nodes":[{"iid":"7","widgets":[{},{}]}]}}}}`
+	if _, err := f.Issue(ctx, 7); err == nil {
+		t.Error("on an older GitLab, an issue with no description widget was read without an error")
 	}
 
 	g.answers["issues/7/resource_label_events"] = `[

@@ -31,8 +31,12 @@ forge interface is in [ADR 0001](adr/0001-forge-layer.md).
 - **Pipelines.** A merge request's checks are the jobs of its head
   pipeline. Saddle waits for all of them, or for the ones `[ci] required`
   names, and then asks for the merge. A job with `allow_failure` and a
-  manual job never hold a merge request. A project with no pipeline has
-  nothing for saddle to wait for, so its merge requests wait on you.
+  manual job never hold a merge request. A pipeline that failed without
+  a failed job (its YAML is wrong, or GitLab would not run it for your
+  account) counts as one failed check, `pipeline`.
+- **No pipeline at all.** Saddle waits for checks before it merges, so in
+  a project without CI set `[ci] required = "forge"`: GitLab requires
+  none, and the merge request merges as soon as it is open and clean.
 - **Merge method.** The project's setting applies. With "Fast-forward
   merge" or "Merge commit with semi-linear history", saddle has GitLab
   rebase a merge request that is behind before it merges, one at a time.

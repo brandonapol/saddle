@@ -123,12 +123,24 @@ func (j glJob) check() Check {
 	return c
 }
 
-// jobs are the checks of one pipeline. The API leaves retried jobs out.
-func (g *GitLab) jobs(ctx context.Context, pipeline int64) ([]Check, error) {
-	jobs, err := glPages[glJob](ctx, g, "projects/:id/pipelines/"+num(pipeline)+"/jobs")
+type glPipeline struct {
+	ID          int64
+	SHA, Status string
+	WebURL      string `json:"web_url"`
+}
+
+// checks are the jobs of the pipeline. The API leaves retried jobs out. A
+// pipeline that failed with no failed job (its YAML is wrong, or GitLab
+// would not run it for this user) is one failed check, "pipeline": else
+// nothing would say so and its PR would wait for ever.
+func (g *GitLab) checks(ctx context.Context, p glPipeline) ([]Check, error) {
+	jobs, err := glPages[glJob](ctx, g, "projects/:id/pipelines/"+num(p.ID)+"/jobs")
 	var out []Check
 	for _, j := range jobs {
 		out = append(out, j.check())
+	}
+	if err == nil && p.Status == "failed" && !slices.ContainsFunc(out, func(c Check) bool { return c.State == Failed }) {
+		out = append(out, Check{Name: "pipeline", State: Failed, URL: p.WebURL})
 	}
 	return out, err
 }
@@ -144,13 +156,10 @@ type glMR struct {
 	TargetBranch       string `json:"target_branch"`
 	SHA                string
 	Labels             []string
-	HasConflicts       bool   `json:"has_conflicts"`
-	Status             string `json:"detailed_merge_status"`
-	AutoMerge          bool   `json:"merge_when_pipeline_succeeds"`
-	HeadPipeline       *struct {
-		ID  int64
-		SHA string
-	} `json:"head_pipeline"`
+	HasConflicts       bool        `json:"has_conflicts"`
+	Status             string      `json:"detailed_merge_status"`
+	AutoMerge          bool        `json:"merge_when_pipeline_succeeds"`
+	HeadPipeline       *glPipeline `json:"head_pipeline"`
 }
 
 func (m glMR) pr() PR {
@@ -207,7 +216,7 @@ func (g *GitLab) PR(ctx context.Context, n int64) (PR, error) {
 		return pr, nil
 	}
 	var err error
-	pr.Checks, err = g.jobs(ctx, m.HeadPipeline.ID)
+	pr.Checks, err = g.checks(ctx, *m.HeadPipeline)
 	return pr, err
 }
 
@@ -360,8 +369,10 @@ func (g *GitLab) project(ctx context.Context) (p glProject, err error) {
 }
 
 // editors asks who last edited the text of the issues that match filter, by
-// number; "" is nobody. Only GraphQL says, and what an issue says is trusted
-// by who wrote it, so a failure here is an error, never "nobody".
+// number; "" is nobody. Only GraphQL says, on the issue as a work item, and
+// what an issue says is trusted by who wrote it, so a failure here is an
+// error, never "nobody". A GitLab older than 19.7 has the description under
+// widgets, not features.
 func (g *GitLab) editors(ctx context.Context, filter string) (map[int64]string, error) {
 	g.mu.Lock()
 	path := g.path
@@ -373,33 +384,57 @@ func (g *GitLab) editors(ctx context.Context, filter string) (map[int64]string, 
 		}
 		path = p.Path
 	}
+	type by struct {
+		LastEditedBy *struct{ Username string }
+	}
 	var doc struct {
 		Data struct {
 			Project *struct {
-				Issues struct {
+				WorkItems struct {
 					Nodes []struct {
-						IID          string
-						LastEditedBy *struct{ Username string }
+						IID      string
+						Features *struct{ Description *by }
+						Widgets  []map[string]*struct{ Username string }
 					}
 				}
 			}
 		}
 	}
-	q := fmt.Sprintf(`{project(fullPath:%q){issues(%s,first:100){nodes{iid lastEditedBy{username}}}}}`, path, filter)
-	if err := g.api(ctx, &doc, "", "graphql", "-f", "query="+q); err != nil {
+	ask := func(description string) error {
+		q := fmt.Sprintf(`{project(fullPath:%q){workItems(%s,first:100){nodes{iid %s}}}}`, path, filter, description)
+		return g.api(ctx, &doc, "", "graphql", "-f", "query="+q)
+	}
+	err := ask("features{description{lastEditedBy{username}}}")
+	if err != nil && strings.Contains(err.Error(), "doesn't exist") {
+		err = ask("widgets{... on WorkItemWidgetDescription{lastEditedBy{username}}}")
+	}
+	if err != nil {
 		return nil, err
 	}
 	if doc.Data.Project == nil {
 		return nil, errors.New("glab api graphql did not say who edited the issues of " + path)
 	}
 	out := map[int64]string{}
-	for _, n := range doc.Data.Project.Issues.Nodes {
+	for _, n := range doc.Data.Project.WorkItems.Nodes {
 		iid, err := strconv.ParseInt(n.IID, 10, 64)
 		if err != nil {
 			return nil, fmt.Errorf("glab api graphql: issue iid %q", n.IID)
 		}
-		if out[iid] = ""; n.LastEditedBy != nil {
-			out[iid] = n.LastEditedBy.Username
+		var editor *struct{ Username string }
+		known := n.Features != nil && n.Features.Description != nil
+		if known {
+			editor = n.Features.Description.LastEditedBy
+		}
+		for _, w := range n.Widgets {
+			if e, ok := w["lastEditedBy"]; ok {
+				known, editor = true, e
+			}
+		}
+		if !known {
+			continue // GitLab did not say: the caller takes that as an error
+		}
+		if out[iid] = ""; editor != nil {
+			out[iid] = editor.Username
 		}
 	}
 	return out, nil
@@ -536,7 +571,8 @@ func (g *GitLab) RepoSettings(ctx context.Context) (Settings, error) {
 	return s, nil
 }
 
-// BaseChecks are the jobs of the latest pipeline on the default branch.
+// BaseChecks are the jobs of the pipeline of the default branch's head
+// commit. An older commit's pipeline says nothing about base as it is.
 func (g *GitLab) BaseChecks(ctx context.Context) ([]Check, error) {
 	g.mu.Lock()
 	base := g.base
@@ -548,9 +584,11 @@ func (g *GitLab) BaseChecks(ctx context.Context) ([]Check, error) {
 		}
 		base = p.DefaultBranch
 	}
-	var latest []struct{ ID int64 }
-	if err := g.api(ctx, &latest, "", "projects/:id/pipelines?per_page=1&ref="+url.QueryEscape(base)); err != nil || len(latest) == 0 {
+	var head struct {
+		Pipeline *glPipeline `json:"last_pipeline"`
+	}
+	if err := g.api(ctx, &head, "", "projects/:id/repository/commits/"+url.PathEscape(base)); err != nil || head.Pipeline == nil {
 		return nil, err
 	}
-	return g.jobs(ctx, latest[0].ID)
+	return g.checks(ctx, *head.Pipeline)
 }
