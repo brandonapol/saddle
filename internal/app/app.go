@@ -79,6 +79,29 @@ func (a *App) stateDir(parts ...string) string {
 	return filepath.Join(append([]string{a.Root, ".saddle"}, parts...)...)
 }
 
+// templateBase is the template's commented-out base line.
+const templateBase = `# base = "main"`
+
+// remoteDefaultBranch is the branch the remote's HEAD names (origin's, else
+// the first remote's), or "" when git doesn't know it. It asks nothing off
+// the machine.
+func (a *App) remoteDefaultBranch() string {
+	rs, _ := gitx.Run(a.Root, "remote")
+	remotes := strings.Fields(rs)
+	if len(remotes) == 0 {
+		return ""
+	}
+	r := remotes[0]
+	if slices.Contains(remotes, "origin") {
+		r = "origin"
+	}
+	h, err := gitx.Run(a.Root, "symbolic-ref", "--short", "refs/remotes/"+r+"/HEAD")
+	if err != nil {
+		return ""
+	}
+	return strings.TrimPrefix(strings.TrimSpace(h), r+"/")
+}
+
 // Init creates .saddle/, a config template and a git exclude entry, and
 // installs the ref guard hook. It fails when the repo already has a
 // reference-transaction hook saddle didn't write.
@@ -95,7 +118,14 @@ func (a *App) Init() error {
 	}
 	cfgPath := a.stateDir("config.toml")
 	if _, err := os.Stat(cfgPath); errors.Is(err, os.ErrNotExist) {
-		if err := os.WriteFile(cfgPath, []byte(config.Template), 0o644); err != nil {
+		tmpl := config.Template
+		// A new config takes the remote's default branch as base, so a repo
+		// on master needs no hand edit (#1040). One that exists is the owner's.
+		if def := a.remoteDefaultBranch(); def != "" && def != a.Cfg.Base && a.Cfg.Base == config.Default().Base {
+			tmpl = strings.Replace(tmpl, templateBase, fmt.Sprintf("base = %q          # saddle init: the remote's default branch", def), 1)
+			a.Cfg.Base = def
+		}
+		if err := os.WriteFile(cfgPath, []byte(tmpl), 0o644); err != nil {
 			return err
 		}
 	}

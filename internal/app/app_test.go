@@ -3,6 +3,7 @@ package app
 import (
 	"errors"
 	"fmt"
+	"github.com/brandonapol/saddle/internal/config"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -552,5 +553,41 @@ func TestRefguardHookExitsPromptly(t *testing.T) {
 	}
 	if d := time.Since(start); d > 500*time.Millisecond {
 		t.Fatalf("refguard hook took %v; GORACE atexit_sleep_ms not passed to it?", d)
+	}
+}
+
+// A fresh init writes the remote's default branch as base when it isn't
+// main, so doctor's default-branch check passes with no hand edit (#1040).
+func TestInitWritesTheRemoteDefaultBranchAsBase(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		branch, head, want string
+	}{
+		"master":         {"master", "master", "master"},
+		"main":           {"main", "main", "main"},
+		"no remote HEAD": {"master", "", "main"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			git(t, root, "init", "-q", "-b", tc.branch)
+			write(t, root, "README.md", "hi\n")
+			commitAll(t, root, "init")
+			git(t, root, "remote", "add", "origin", "git@gitlab.com:group/project.git")
+			if tc.head != "" {
+				git(t, root, "update-ref", "refs/remotes/origin/"+tc.head, "HEAD")
+				git(t, root, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/"+tc.head)
+			}
+			a, err := Open(root)
+			must(t, err)
+			t.Cleanup(func() { a.Close() })
+			a.Cfg.Test.Cmd = "true"
+			must(t, a.Init())
+			cfg, err := config.Load(root)
+			must(t, err)
+			if cfg.Base != tc.want || a.Cfg.Base != tc.want {
+				t.Fatalf("base = %q on disk and %q in the app, want %q", cfg.Base, a.Cfg.Base, tc.want)
+			}
+		})
 	}
 }
