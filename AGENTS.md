@@ -3,7 +3,18 @@
 ## Commits and PRs
 - Do not add Claude (or any AI) as a co-author. No `Co-Authored-By: Claude …`
   trailer, no `Claude-Session:` trailer. Commit messages are plain.
-  `.claude/settings.json` sets `attribution.commit` to `""` to enforce this.
+- No AI attribution in a PR either: no "Generated with Claude Code" line or
+  the like in a PR's title or body. `.claude/settings.json` sets
+  `attribution.commit` and `attribution.pr` to `""` to enforce both.
+- Commit subjects and PR titles are
+  [Conventional Commits](https://www.conventionalcommits.org):
+  `type(scope)!: subject`, where the scope and the `!` (a breaking change) are
+  optional and the type is one of `feat`, `fix`, `docs`, `style`, `refactor`,
+  `perf`, `test`, `build`, `ci`, `chore`, `revert`. An issue or PR number goes
+  at the end: `fix(store): close the rows (#12)`. The `conventional` check
+  runs `scripts/conventional.sh` on every PR's title and commits, and
+  `.commitlintrc.json` tells saddle's own tasks the same. Check a branch by
+  hand with `scripts/conventional.sh origin/main..HEAD`.
 
 ## Workflow
 - `make check` runs gofmt, `go mod tidy`, vet, the race tests (the short soak

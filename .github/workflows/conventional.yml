@@ -1,0 +1,27 @@
+name: conventional
+# Its own workflow so that editing a PR's title runs it again without the
+# rest of CI.
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  # The PR's title and every commit in it are Conventional Commits: a squash
+  # puts the title on main, and a rebase or a one-commit squash the commits.
+  conventional:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+      # The title goes through the environment, never into the script's text.
+      - run: scripts/conventional.sh --title "$TITLE" "origin/$BASE..HEAD"
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+          BASE: ${{ github.base_ref }}
