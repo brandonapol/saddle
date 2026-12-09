@@ -184,7 +184,7 @@ its that are gone are listed at the end.
 - **detail**: the view of the selected task: its facts and its log by turn.
 - **needs you**: the view of what waits on the owner, and the count of it
   in the header: open questions, PRs that wait for a review, and tasks
-  `blocked: gave_up` or `blocked: turn_failed`. It is a view, not a state.
+  `blocked: gave_up`, `blocked: turn_failed` or `blocked: action_failed`. It is a view, not a state.
 - **card**: one thing in needs you, with the keys that settle it.
 - **chat**: the orchestrator's conversation: what the owner sent it and
   what it said and did, with a box to type in. Sending is an inbox row.
@@ -281,7 +281,7 @@ A task is in exactly one state, with a reason.
 |---|---|---|
 | `ready` | waiting to start | `slot`, `after:<task>`, `overlap:<task>`, `no_provider`, `held`, `wake` (the orchestrator between turns) |
 | `working` | a turn is running or about to, or saddle is publishing its result | `new`, `message`, `unfinished`, `publishing`, `conflict`, `ci`, `check`, `rules` |
-| `blocked` | waiting on an answer | `question`, `gave_up`, `turn_failed` |
+| `blocked` | waiting on an answer | `question`, `gave_up`, `turn_failed`, `action_failed` |
 | `pr_open` | published, not merged | `checks`, `review`, `queue`, `held` |
 | `merged` | on base; terminal | |
 | `closed` | ended without merging; terminal | `killed`, `no_change`, `pr_closed` |

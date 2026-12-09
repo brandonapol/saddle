@@ -431,7 +431,23 @@ func (e *Engine) settle(ctx context.Context, a core.Action, failure error) error
 		if ok && r.InputsHash == a.Hash() {
 			n = r.Attempts + 1
 		}
-		return x.PutRetry(store.Retry{Key: a.Key(), InputsHash: a.Hash(), Attempts: n,
-			NextAt: x.Now() + core.Backoff(n), LastError: failure.Error()})
+		if err := x.PutRetry(store.Retry{Key: a.Key(), InputsHash: a.Hash(), Attempts: n,
+			NextAt: x.Now() + core.Backoff(n), LastError: failure.Error()}); err != nil {
+			return err
+		}
+		// An action that cannot succeed gives the task's slot back: the task
+		// is blocked, and retry sends it to work again.
+		if limit := e.cfg().Limits.ActionFailures; limit > 0 && n >= limit && a.Task != 0 && core.GivesUp(a.Do) {
+			_, _, err := x.Transition(a.Task, core.Event{Kind: core.ActionFailed})
+			var illegal *core.IllegalError
+			if errors.As(err, &illegal) { // it moved on: nothing to give up
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			return x.AddEvent(a.Task, "action_failed", fmt.Sprintf("%s failed %d times in a row: %s", a.Key(), n, failure))
+		}
+		return nil
 	})
 }

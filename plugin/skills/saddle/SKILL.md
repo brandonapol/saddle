@@ -117,7 +117,9 @@ merges, closes or blocks.
   work is still wanted. If it is, `retry` it or spawn a better task; if you
   cannot tell, ask the owner.
 - **A task blocked.** `blocked: question` has a question to answer.
-  `blocked: gave_up` and `blocked: turn_failed` mean saddle stopped trying:
+  `blocked: gave_up`, `blocked: turn_failed` and `blocked: action_failed` (an
+  action for it failed five times in a row; the task's events name it and
+  the error) mean saddle stopped trying:
   read what happened, then `retry` it with a `message` saying what to do
   differently, or `kill` it and tell the owner why.
 - **The owner's message.** Do what it asks. If it is a question about the

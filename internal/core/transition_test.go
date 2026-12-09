@@ -13,12 +13,12 @@ import (
 // that a change to the table has to be made twice.
 var legal = map[State]map[Kind]bool{
 	Ready: {SlotGranted: true, Waiting: true, TurnEnded: true, Message: true, PRObserved: true,
-		Kill: true, Hold: true, Release: true},
+		Kill: true, Hold: true, Release: true, ActionFailed: true},
 	Working: {TurnEnded: true, Finished: true, Asked: true, Message: true, Published: true,
-		PublishFailed: true, PRObserved: true, Kill: true, Hold: true, Release: true},
+		PublishFailed: true, PRObserved: true, Kill: true, Hold: true, Release: true, ActionFailed: true},
 	Blocked: {TurnEnded: true, Answered: true, Message: true, PRObserved: true, Kill: true,
 		Retry: true, Hold: true, Release: true},
-	PROpen: {TurnEnded: true, Message: true, PRObserved: true, Kill: true, Hold: true, Release: true},
+	PROpen: {TurnEnded: true, Message: true, PRObserved: true, Kill: true, Hold: true, Release: true, ActionFailed: true},
 	Merged: {TurnEnded: true},
 	Closed: {TurnEnded: true, PRObserved: true, Retry: true},
 }
@@ -170,6 +170,7 @@ func TestNoLatch(t *testing.T) {
 		{Task{State: Blocked, Reason: "question"}, Answered, Working},
 		{Task{State: Blocked, Reason: "gave_up", FixAttempts: 2}, Retry, Ready},
 		{Task{State: Blocked, Reason: "turn_failed"}, Retry, Ready},
+		{Task{State: Blocked, Reason: "action_failed"}, Retry, Ready},
 		{Task{State: Closed, Reason: "killed"}, Retry, Ready},
 	} {
 		got, _, err := Transition(c.from, Event{Kind: c.by})

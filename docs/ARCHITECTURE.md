@@ -217,7 +217,7 @@ and nothing else about the task.
 |---|---|---|---|
 | `ready` | waiting to start | `slot`, `after:<task>`, `overlap:<task>`, `no_provider`, `held`, `wake` (the orchestrator between turns) | a slot frees, the other task merges, a provider returns, `release`, `kill` |
 | `working` | a turn is running or about to, or saddle is publishing its result | `new`, `message`, `unfinished`, `publishing`, `conflict`, `ci`, `check`, `rules` | the turn ends, `kill` |
-| `blocked` | waiting on an answer | `question`, `gave_up`, `turn_failed` | `answer`, `retry`, `kill` |
+| `blocked` | waiting on an answer | `question`, `gave_up`, `turn_failed`, `action_failed` | `answer`, `retry`, `kill` |
 | `pr_open` | published | `checks`, `review`, `queue`, `held` | merged, red or conflicting (to `working`), PR closed, `kill` |
 | `merged` | on main (terminal) | | |
 | `closed` | ended without merging (terminal) | `killed`, `no_change`, `pr_closed` | `retry` reopens it |
@@ -383,7 +383,7 @@ In `internal/core/inbox.go`, `internal/engine/deliver.go` and
   with the clock; an answer at any time ends it.
 - **Notifications.** `core.Notices` lists what the owner is told of: each
   open question from the time it is theirs, and each task that is blocked on
-  something other than a question (`gave_up`, `turn_failed`). `NotifyOwner`
+  something other than a question (`gave_up`, `turn_failed`, `action_failed`). `NotifyOwner`
   sends each by `[notify] desktop` (`notify-send`, `osascript` on macOS)
   and `webhook` (a POST of `{"text": ...}`), then records its key. A send
   that fails is retried with the action's backoff; an engine that dies
@@ -742,8 +742,18 @@ changes the forge, publishing included, forgets the last read; the forge is
 read again at once and nothing is decided about any PR until it has been.
 A PR someone merges, closes, retargets or pushes to by hand is what the
 next read sees. A task with a PR starts each turn by taking its branch from
-origin (`git.Repo.Adopt`), so a branch the forge rebased, or someone pushed
-to, is what the worker fixes and what the next push replaces.
+origin (`git.Repo.Adopt`), before its attempt is recorded. Adopt never
+rebases: a clean worktree on a commit saddle pushed, or saw on origin, moves
+to origin's head, so a branch the forge rebased, or someone pushed to or
+rewrote, is what the worker fixes and what the next push replaces. A
+worktree with commits origin never had, or uncommitted work, is left as it
+is and the worker is sent a message with both heads (#1051).
+
+An action for a task that fails `[limits] action_failures` times in a row
+(5; 0 = never) with the same inputs, and is one of `start_turn`,
+`create_worktree` or `publish`, gives the task's slot back: the task is
+`blocked: action_failed`, an event names the action and its last error, the
+owner is told, and `retry` sends it back to work.
 
 #### A closed task
 

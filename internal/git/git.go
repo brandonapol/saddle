@@ -9,6 +9,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -485,12 +486,20 @@ func (r Repo) Conflicts(ctx context.Context, w Worktree) (base string, files []s
 	return base, nil, err
 }
 
-// Adopt fetches the task's branch from origin and puts the worktree on what
-// is there. After the forge updated the branch (UpdateBranch), or someone
-// pushed to it, origin has commits the worktree lacks, and Push would refuse
-// as ErrRemoteMoved. Commits that only the worktree has stay on top. It does
-// nothing when origin has nothing new, or no such branch.
-func (r Repo) Adopt(ctx context.Context, w Worktree) error {
+// Divergence says a worktree and its branch on origin each have what the
+// other lacks, and that Adopt left the worktree as it was.
+type Divergence struct{ Local, Remote string }
+
+// Adopt fetches the task's branch from origin and, when the worktree has
+// nothing of its own, puts it on what is there. After the forge updated the
+// branch (UpdateBranch), or someone pushed to it or rewrote it, origin's
+// head may not be one the worktree has, and Push would refuse as
+// ErrRemoteMoved. It changes nothing when origin has nothing new, or no such
+// branch. It never rebases: a worktree that is clean and on a commit saddle
+// pushed or saw on origin moves to origin's head, and anything else (commits
+// origin never had, or uncommitted work) is the worker's, and is reported as
+// a Divergence.
+func (r Repo) Adopt(ctx context.Context, w Worktree) (*Divergence, error) {
 	ctx, cancel := r.deadline(ctx)
 	defer cancel()
 	remote := "refs/remotes/origin/" + w.Branch
@@ -499,17 +508,38 @@ func (r Repo) Adopt(ctx context.Context, w Worktree) error {
 	fetchMu.Unlock()
 	if err != nil {
 		if strings.Contains(err.Error(), "couldn't find remote ref") {
-			return nil
+			return nil, nil
 		}
-		return err
+		return nil, err
 	}
 	if _, err := git(ctx, w.Dir, "merge-base", "--is-ancestor", remote, "HEAD"); err == nil {
-		return nil
+		return nil, nil
 	}
-	if _, err = git(ctx, w.Dir, "rebase", "--autostash", remote); err != nil {
-		_, _ = git(context.WithoutCancel(ctx), w.Dir, "rebase", "--abort")
+	local, err := git(ctx, w.Dir, "rev-parse", "HEAD")
+	if err != nil {
+		return nil, err
 	}
-	return err
+	theirs, err := git(ctx, w.Dir, "rev-parse", remote)
+	if err != nil {
+		return nil, err
+	}
+	changes, err := git(ctx, w.Dir, "status", "--porcelain")
+	if err != nil {
+		return nil, err
+	}
+	diverged := &Divergence{Local: local, Remote: theirs}
+	if changes != "" {
+		return diverged, nil
+	}
+	// Everything the worktree has is origin's, or was: it is behind, not apart.
+	if _, err := git(ctx, w.Dir, "merge-base", "--is-ancestor", "HEAD", remote); err != nil {
+		seen, _ := git(ctx, r.Dir, "log", "-g", "--format=%H", remote)
+		if !slices.Contains(strings.Fields(seen), local) {
+			return diverged, nil
+		}
+	}
+	_, err = git(ctx, w.Dir, "reset", "--hard", theirs)
+	return nil, err
 }
 
 // Remove deletes the task's worktree, with anything uncommitted in it, and

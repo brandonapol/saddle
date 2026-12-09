@@ -89,6 +89,19 @@ func (e *Engine) startTurn(ctx context.Context, a core.Action) error {
 			return err
 		}
 	}
+	// A task with a PR takes its turn on what origin has: the forge may have
+	// rebased the branch (UpdateBranch), or someone rewritten it, since the
+	// worktree last saw it. It is done before the attempt is recorded, so that
+	// a failure leaves no attempt without a wrapper. A worktree with work of
+	// its own is left as it is, and the worker is told.
+	var diverged *git.Divergence
+	for _, lt := range snap.Live {
+		if lt.ID == a.Task && lt.PR != 0 && lt.Worktree != "" && lt.Role != core.Orchestrator && (lt.State == string(core.Working) || lt.State == string(core.Ready)) {
+			if diverged, err = e.repo().Adopt(ctx, git.Worktree{Branch: lt.Branch, Dir: lt.Worktree}); err != nil {
+				return err
+			}
+		}
+	}
 	obs, err := e.observed(ctx, snap, time.UnixMilli(snap.At)) // read here, not in the transaction: it takes the log lock
 	if err != nil {
 		return err
@@ -158,6 +171,11 @@ func (e *Engine) startTurn(ctx context.Context, a core.Action) error {
 		} else {
 			err = freshSession(x, &t)
 		}
+		if err == nil && diverged != nil {
+			body := fmt.Sprintf("The branch %s on origin was rewritten by someone else: it is now at %s, and this worktree is at %s, with commits or changes origin does not have. Saddle changed nothing here. Bring the two together (for example `git fetch origin && git rebase origin/%s`, or merge it), keep what both sides meant, and finish.",
+				t.Branch, diverged.Remote, diverged.Local, t.Branch)
+			_, err = x.Send(store.Message{To: t.ID, Sender: "saddle", Dedup: "diverged:" + diverged.Remote + ":" + diverged.Local, Body: body})
+		}
 		if err == nil && (t.Provider != provider || t.Model != model || t.Why != why || t.Prompt != prompt) {
 			t.Provider, t.Model, t.Why, t.Prompt = provider, model, why, prompt
 			err = x.PutTask(t, "routed", why)
@@ -191,13 +209,6 @@ func (e *Engine) startTurn(ctx context.Context, a core.Action) error {
 		return err
 	}
 	e.step("attempt recorded")
-	// A task with a PR takes its turn on what origin has: the forge may have
-	// rebased the branch (UpdateBranch) since the worktree last saw it.
-	if t.PR != 0 && t.Worktree != "" {
-		if err := e.repo().Adopt(ctx, git.Worktree{Branch: t.Branch, Dir: t.Worktree}); err != nil {
-			return err
-		}
-	}
 	e.logMu.Lock()
 	defer e.logMu.Unlock()
 	if alive, started := probe(turn.LogPath(e.o.StateDir, a.Task, attempt)); alive || started {

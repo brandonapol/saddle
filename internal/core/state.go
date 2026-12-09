@@ -31,7 +31,7 @@ var States = []StateInfo{
 	{Ready, "waiting to start", []string{"slot", "after:", "overlap:", "no_provider", "held", "wake"}, false},
 	{Working, "a turn is running or about to, or saddle is publishing its result",
 		[]string{"new", "message", "unfinished", "publishing", "conflict", "ci", "check", "rules"}, false},
-	{Blocked, "waiting on an answer", []string{"question", "gave_up", "turn_failed"}, false},
+	{Blocked, "waiting on an answer", []string{"question", "gave_up", "turn_failed", "action_failed"}, false},
 	{PROpen, "published, not merged", []string{"checks", "review", "queue", "held"}, false},
 	{Merged, "on base", []string{""}, true},
 	{Closed, "ended without merging", []string{"killed", "no_change", "pr_closed"}, true},

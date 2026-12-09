@@ -764,6 +764,10 @@ func (h *harness) world() error {
 				h.f.MergeByHand(p.n)
 			case "close":
 				h.f.Close(p.n)
+			case "rewrite": // a teammate amends the commit and force-pushes it
+				if !h.inHand(fmt.Sprintf("git fetch -q origin && git checkout -q -B work origin/%s && git commit -q --amend -m 'ticket %d: amended' && git push -q --force origin work:%s", p.branch, tk.N, p.branch)) {
+					return fmt.Errorf("the force-push by hand to %s failed", p.branch)
+				}
 			case "push":
 				if !h.inHand(fmt.Sprintf("git fetch -q origin && git checkout -q -B work origin/%s && mkdir -p soak/t%d && echo hand >> soak/t%d/hand.txt && "+
 					"git add -A && git commit -qm 'ticket %d: by hand' && git push -q origin work:%s", p.branch, tk.N, tk.N, tk.N, p.branch)) {
