@@ -209,3 +209,34 @@ func TestAKilledTasksTurnIsStopped(t *testing.T) {
 		t.Errorf("the task is %s: %s; want closed: killed", got.State, got.Reason)
 	}
 }
+
+// A worker's finish(no_change) on a task with a PR leaves the PR with its
+// task (#1053): the task goes back to pr_open with its worktree, and when the
+// PR merges it ends merged, and a task that comes after it is not told it
+// closed without merging.
+func TestFinishNoChangeOnATaskWithAPRLeavesItWatched(t *testing.T) {
+	m := newMerges(t, required(), nil)
+	id, pr, wt := m.published("Add b")
+	m.run()
+	m.event(id, core.Event{Kind: core.Message})
+	m.want(id, "working: message")
+	m.event(id, core.Event{Kind: core.Finished, Arg: "no_change"})
+	m.want(id, "pr_open: checks")
+	if _, err := os.Stat(wt.Dir); err != nil {
+		t.Errorf("the worktree is gone: %v", err)
+	}
+	m.f.MergeByHand(pr)
+	m.read()
+	m.want(id, "merged")
+	m.gone(wt)
+	var next int64
+	m.tx(func(x *store.Tx) error {
+		made, err := x.CreateTask(store.Task{Title: "comes after", Provider: "fake", After: []int64{id}})
+		next = made.ID
+		return err
+	})
+	m.run()
+	if got := m.inbox(next); strings.Contains(got, "closed without merging") {
+		t.Errorf("the task that comes after is told %q; want nothing about a close", got)
+	}
+}
