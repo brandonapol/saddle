@@ -119,3 +119,32 @@ func TestMainTakesAnOrchestratorWithNoTaskForTheOwnersOwnSession(t *testing.T) {
 		}
 	}
 }
+
+// The owner's own session names the task it means in the task argument, as
+// any other caller does: message, hold, release, kill and retry reach that
+// task and not the orchestrator's.
+func TestTheOwnersOwnSessionReachesAWorkerNamedInTheTaskArgument(t *testing.T) {
+	w := newWorld(t)
+	session := Caller{Role: core.Orchestrator, Connected: true}
+	me := w.task(store.Task{Title: "a change"})
+
+	w.do(session, "message", Args{"task": name(me), "body": "Use the new API."})
+	if msgs := w.pending(me); len(msgs) != 1 || msgs[0].Body != "Use the new API." {
+		t.Errorf("inbox = %+v, want the owner's message to the named task", msgs)
+	}
+	if task := w.is(me, "ready: slot"); task.Held {
+		t.Error("a message held the task")
+	}
+
+	w.do(session, "hold", Args{"task": name(me)})
+	if task := w.is(me, "ready: held"); !task.Held {
+		t.Error("hold did not hold the named task")
+	}
+	w.do(session, "release", Args{"task": name(me)})
+	w.is(me, "ready: slot")
+
+	w.do(session, "kill", Args{"task": name(me)})
+	w.is(me, "closed: killed")
+	w.do(session, "retry", Args{"task": name(me)})
+	w.is(me, "ready: slot")
+}
