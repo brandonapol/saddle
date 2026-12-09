@@ -88,11 +88,11 @@ func TestSnapshotPendingInterruptedAndRequeue(t *testing.T) {
 		}
 		return fmt.Sprint(snap.Pending)
 	}
-	if got := pending(); got != "[{1 2 true}]" {
-		t.Errorf("pending = %s; want the live task's two messages, the newest id 2, with an interrupt", got)
+	if got := pending(); got != "[{1 2 true true}]" {
+		t.Errorf("pending = %s; want the live task's two messages, the newest id 2, with an interrupt, from the owner", got)
 	}
 	tx(t, s, func(x *Tx) error { return x.Interrupted(live.ID) })
-	if got := pending(); got != "[{1 2 false}]" {
+	if got := pending(); got != "[{1 2 false true}]" {
 		t.Errorf("after Interrupted, pending = %s; want the same messages and no interrupt", got)
 	}
 	// Three attempts were each given a message: one crashed before its CLI

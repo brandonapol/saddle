@@ -357,6 +357,13 @@ func (t *Tx) Send(m Message) (bool, error) {
 const pendingQuery = `SELECT id, to_task, sender, kind, dedup, body, created FROM inbox
 	WHERE to_task = ? AND delivered_attempt IS NULL ORDER BY id`
 
+// Working is how many workers are working: the slots taken, as the
+// scheduler counts them, read in the transaction that gives one (#1055).
+func (t *Tx) Working() (n int, err error) {
+	err = t.tx.QueryRow("SELECT COUNT(*) FROM tasks WHERE state = 'working' AND role <> 'orchestrator'").Scan(&n)
+	return n, err
+}
+
 // Pending lists a task's undelivered messages, oldest first.
 func (t *Tx) Pending(task int64) ([]Message, error) { return t.messages(pendingQuery, task) }
 

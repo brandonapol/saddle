@@ -152,20 +152,21 @@ type harness struct {
 	broken  []string // violations seen where no error can be returned
 	log     bytes.Buffer
 
-	round    int
-	idle     int       // rounds in a row in which nothing happened
-	quiet    time.Time // since when
-	events   int64     // how many events there were a round ago
-	acted    bool      // the world did something this round
-	runningQ *sql.Stmt
-	kinds    map[int64]string // what each attempt's turn is scripted to do
-	down     bool
-	replay   map[int64]core.Task // each task's state as the audit log gives it
-	cursor   int64               // the last event replayed
-	retried  map[int64]int       // the owner's retries, by ticket
-	killed   map[int64]bool      // the wrappers the harness killed, by attempt
-	once     map[string]bool     // what happens once to a ticket and was done: "kill 7", "hand 7"
-	stats    stats
+	round     int
+	idle      int       // rounds in a row in which nothing happened
+	quiet     time.Time // since when
+	events    int64     // how many events there were a round ago
+	acted     bool      // the world did something this round
+	runningQ  *sql.Stmt
+	kinds     map[int64]string // what each attempt's turn is scripted to do
+	down      bool
+	replay    map[int64]core.Task // each task's state as the audit log gives it
+	cursor    int64               // the last event replayed
+	retried   map[int64]int       // the owner's retries, by ticket
+	killed    map[int64]bool      // the wrappers the harness killed, by attempt
+	once      map[string]bool     // what happens once to a ticket and was done: "kill 7", "hand 7", "storm 7"
+	unslotted map[int64]bool      // the working tasks whose turn a message or an answer started: they take no slot
+	stats     stats
 }
 
 func sh(t testing.TB, dir, command string) string {
@@ -206,7 +207,7 @@ func newHarness(t testing.TB, sc scenario) *harness {
 	sh(t, root, "git clone -q origin.git hand")
 	h := &harness{t: t, sc: sc, root: root, origin: filepath.Join(root, "origin.git"), hand: filepath.Join(root, "hand"),
 		state: filepath.Join(repo, ".saddle"), kills: slices.Clone(sc.Kills), locks: slices.Clone(sc.Locks), applied: map[string]int{}, pulls: map[int64]*pull{},
-		replay: map[int64]core.Task{}, kinds: map[int64]string{}, retried: map[int64]int{}, killed: map[int64]bool{}, once: map[string]bool{},
+		replay: map[int64]core.Task{}, kinds: map[int64]string{}, retried: map[int64]int{}, killed: map[int64]bool{}, once: map[string]bool{}, unslotted: map[int64]bool{},
 		limit: time.Duration(len(sc.Tickets)+10) * time.Hour,
 		clock: &clock{file: filepath.Join(root, "clock"), now: time.UnixMilli(1_700_000_000_000), waiters: map[chan time.Time]time.Time{}}}
 	h.began, h.quiet = h.clock.Now(), h.clock.Now()
@@ -742,6 +743,10 @@ func (h *harness) world() error {
 	if err != nil {
 		return err
 	}
+	brewing, err := h.brewing(pulls, tasks)
+	if err != nil {
+		return err
+	}
 	for _, p := range pulls {
 		pr, err := hub{h.f, h}.PR(bg, p.n)
 		if err != nil {
@@ -785,7 +790,7 @@ func (h *harness) world() error {
 			i := slices.IndexFunc(pr.Checks, func(c forge.Check) bool { return c.Name == name })
 			waits = waits || i < 0 || pr.Checks[i].State == forge.Pending
 		}
-		if !waits {
+		if !waits || brewing {
 			continue
 		}
 		verdict := "pass"
@@ -804,6 +809,54 @@ func (h *harness) world() error {
 		}
 		h.f.SetCheck(p.n, "ci", ci)
 		h.f.SetCheck(p.n, "e2e", e2e)
+	}
+	return nil
+}
+
+// brewing is whether a storm is still to come. A scenario dealt "storm"
+// gives no CI verdict until more PRs are open than there are workers, or
+// nothing else will open one; then someone pushes to main a change to every
+// file each open PR changed, and every open PR conflicts at once (#1055).
+func (h *harness) brewing(pulls []*pull, tasks []row) (bool, error) {
+	if !slices.ContainsFunc(h.sc.Tickets, func(tk ticket) bool { return tk.Fault == "storm" }) || h.once["storm"] {
+		return false, nil
+	}
+	var open []*pull
+	for _, p := range pulls {
+		if pr, err := h.f.PR(bg, p.n); err == nil && pr.State == forge.Open {
+			open = append(open, p)
+		}
+	}
+	busy := slices.ContainsFunc(tasks, func(t row) bool { return t.state == "ready" || t.state == "working" })
+	if len(open) <= h.sc.Workers && (busy || len(open) == 0) && h.round < 3*len(h.sc.Tickets) {
+		return true, nil
+	}
+	h.once["storm"], h.acted = true, true
+	return false, h.storm(open)
+}
+
+// storm is someone pushing to main a change to every file that each of
+// these PRs changed.
+func (h *harness) storm(pulls []*pull) error {
+	var files []string
+	for _, p := range pulls {
+		changed, err := run(h.origin, "git", "diff", "--name-only", "main..."+p.branch)
+		if err != nil {
+			return fmt.Errorf("the files PR #%d changed: %s: %w", p.n, changed, err)
+		}
+		files = append(files, strings.Fields(changed)...)
+	}
+	if len(files) == 0 {
+		return nil
+	}
+	var b strings.Builder
+	b.WriteString("git fetch -q origin && git checkout -q -B work origin/main")
+	for _, f := range files {
+		fmt.Fprintf(&b, " && mkdir -p %q && echo storm > %q", filepath.Dir(f), f)
+	}
+	b.WriteString(" && git add -A && git commit -qm 'storm: every open PR conflicts' && git push -q origin work:main")
+	if !h.inHand(b.String()) {
+		return errors.New("the storm's push to main failed")
 	}
 	return nil
 }

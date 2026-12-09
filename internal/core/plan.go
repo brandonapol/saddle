@@ -89,6 +89,7 @@ type ObservedTask struct {
 
 	Pending   int64 // the id of its newest undelivered message; 0 if it has none
 	Interrupt bool  // one of them asks for the running turn to be stopped
+	Others    bool  // one of them is from someone other than saddle: the owner, the orchestrator, a loop
 
 	Attached bool // a human is attached to its session: no turn starts
 	// PRClosed: saddle knows its PR is closed, from when the task was. A task
@@ -165,12 +166,15 @@ func wantsTurn(t ObservedTask) bool { return t.State == Working && t.Reason != "
 // finished. It returns at most one action per task. An action still backing
 // off is returned with After in the future.
 //
-// Schedule says which ready tasks start. One that stays ready gets an action
-// only when its stored reason is not the scheduler's, so a task that waits
-// is written once and then left alone.
+// Schedule says which ready tasks start, and which fixes a PR waits for
+// (#1055). One that stays ready gets an action only when its stored reason
+// is not the scheduler's, so a task that waits is written once and then
+// left alone; a fix that waits keeps its reason and gets none.
 //
 // A task with undelivered messages and no turn gets one (#970): a blocked or
-// published task goes back to work, and the orchestrator is woken. Messages
+// published task goes back to work, and the orchestrator is woken. That
+// turn takes no slot: what the owner or the orchestrator says is not kept
+// waiting behind fixes. A PR's fix, which saddle itself sends, waits for one. Messages
 // that arrive during its turn are one wake when it ends, and a wake waits
 // while the owner's own session is there to take them with wait (#978).
 // While pause is on or the time budget has passed no turn is started.
@@ -233,6 +237,8 @@ func Plan(o Observation) []Action {
 			add(Action{Do: DoCreateWorktree, Task: t.ID}, t.Title)
 		case t.Attached: // a human has its session, and its messages wait
 		case wantsTurn(t):
+			add(Action{Do: DoStartTurn, Task: t.ID}, t.Reason, t.Since)
+		case WaitsForFix(t.Task) && starts[t.ID] == Start{Task: t.ID}:
 			add(Action{Do: DoStartTurn, Task: t.ID}, t.Reason, t.Since)
 		case t.State != Ready:
 		case starts[t.ID] == Start{Task: t.ID}:

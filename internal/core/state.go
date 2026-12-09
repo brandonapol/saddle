@@ -32,7 +32,7 @@ var States = []StateInfo{
 	{Working, "a turn is running or about to, or saddle is publishing its result",
 		[]string{"new", "message", "unfinished", "publishing", "conflict", "ci", "check", "rules"}, false},
 	{Blocked, "waiting on an answer", []string{"question", "gave_up", "turn_failed", "action_failed"}, false},
-	{PROpen, "published, not merged", []string{"checks", "review", "queue", "held"}, false},
+	{PROpen, "published, not merged", []string{"checks", "review", "queue", "conflict", "ci", "held"}, false},
 	{Merged, "on base", []string{""}, true},
 	{Closed, "ended without merging", []string{"killed", "no_change", "pr_closed"}, true},
 }
@@ -73,6 +73,12 @@ type Task struct {
 	FixAttempts int   // fixes since the PR was last green
 	Held        bool  // the owner said not to start or merge it
 	PR          int64 // 0 until published
+}
+
+// WaitsForFix reports whether a task's PR needs a fix turn that waits for a
+// slot: pr_open with the reason conflict or ci (#1055).
+func WaitsForFix(t Task) bool {
+	return t.State == PROpen && (t.Reason == "conflict" || t.Reason == "ci")
 }
 
 // Orchestrator is the role of the one task the owner talks to.

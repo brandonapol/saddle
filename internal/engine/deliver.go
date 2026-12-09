@@ -27,7 +27,7 @@ const notified = "notified"
 func (e *Engine) observeInbox(o *core.Observation, snap store.Snapshot) {
 	for _, p := range snap.Pending {
 		if i := slices.IndexFunc(o.Tasks, func(t core.ObservedTask) bool { return t.ID == p.Task }); i >= 0 {
-			o.Tasks[i].Pending, o.Tasks[i].Interrupt = p.Last, p.Interrupt
+			o.Tasks[i].Pending, o.Tasks[i].Interrupt, o.Tasks[i].Others = p.Last, p.Interrupt, p.Others
 		}
 	}
 	for _, q := range snap.Questions {

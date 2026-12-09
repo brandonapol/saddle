@@ -218,7 +218,7 @@ and nothing else about the task.
 | `ready` | waiting to start | `slot`, `after:<task>`, `overlap:<task>`, `no_provider`, `held`, `wake` (the orchestrator between turns) | a slot frees, the other task merges, a provider returns, `release`, `kill` |
 | `working` | a turn is running or about to, or saddle is publishing its result | `new`, `message`, `unfinished`, `publishing`, `conflict`, `ci`, `check`, `rules` | the turn ends, `kill` |
 | `blocked` | waiting on an answer | `question`, `gave_up`, `turn_failed`, `action_failed` | `answer`, `retry`, `kill` |
-| `pr_open` | published | `checks`, `review`, `queue`, `held` | merged, red or conflicting (to `working`), PR closed, `kill` |
+| `pr_open` | published | `checks`, `review`, `queue`, `conflict`, `ci` (its fix waits for a slot), `held` | merged, a slot for its fix (to `working`), PR closed, `kill` |
 | `merged` | on main (terminal) | | |
 | `closed` | ended without merging (terminal) | `killed`, `no_change`, `pr_closed` | `retry` reopens it |
 
@@ -610,6 +610,20 @@ that can run starts, and the older one starts on the first tick after what
 it waited for is gone, ahead of every younger task. Of two ready tasks that
 overlap, the older starts and the younger waits for it.
 
+Every turn the scheduler starts takes a slot, a PR's fix too (#1055). A
+red or conflicting PR's task waits in `pr_open: ci` or `pr_open: conflict`,
+and fixes go ahead of `ready` tasks, oldest PR first: the PR nearest the
+front is rebased first, and the ones behind it rebase onto it once it
+merges, instead of every PR rebasing onto the same base at once and all but
+one conflicting again. A waiting fix that the next forge read finds no
+longer needed (someone else rebased it, or the PR went green) is dropped.
+Two turns take no slot: the orchestrator's, and one that a message or an
+answer starts, so the owner and the orchestrator are not kept waiting
+behind fixes. The digest's "Slots: N of M working" says so when those turns
+put N over M. `StartTurn` counts the working tasks again in the transaction
+that grants the slot, so a start planned before another took the last slot
+waits.
+
 An `after` task that ended `closed` no longer blocks, and the task that
 came after it is told, in a message with its first turn, that the other did
 not merge. The slot count is `[limits] workers`, or `settings.workers` when
@@ -786,12 +800,13 @@ A task never has two PRs.
 #### Fix in place
 
 A red or conflicting PR goes back to the task that owns it, on the same
-branch and the same PR (`engine/fix.go`, `core/fix.go`). Nothing else is
-held, frozen or respawned for it.
+branch and the same PR (`engine/fix.go`, `core/fix.go`), when a slot is
+free (see Scheduling). Nothing else is held, frozen or respawned for it. A
+held task's PR gets no fix until it is released.
 
 - The message is written in the transaction that moves the task, with a
   key for its cause (`ci:<head>`, `conflict:<base's head>`): one cause is
-  said once.
+  said once. It waits, undelivered, with the fix for its slot.
 - The task resumes its own session. If the turn that resumed it crashed,
   the provider may no longer have it: the next turn is a new session in the
   same worktree, given the brief, the messages of the crashed turn and a

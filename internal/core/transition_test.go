@@ -18,7 +18,7 @@ var legal = map[State]map[Kind]bool{
 		PublishFailed: true, PRObserved: true, Kill: true, Hold: true, Release: true, ActionFailed: true},
 	Blocked: {TurnEnded: true, Answered: true, Message: true, PRObserved: true, Kill: true,
 		Retry: true, Hold: true, Release: true},
-	PROpen: {TurnEnded: true, Message: true, PRObserved: true, Kill: true, Hold: true, Release: true, ActionFailed: true},
+	PROpen: {SlotGranted: true, TurnEnded: true, Message: true, PRObserved: true, Kill: true, Hold: true, Release: true, ActionFailed: true},
 	Merged: {TurnEnded: true},
 	Closed: {TurnEnded: true, PRObserved: true, Retry: true},
 }
@@ -167,6 +167,8 @@ func TestNoLatch(t *testing.T) {
 	}{
 		{Task{State: Ready, Reason: "held", Held: true}, Release, Ready},
 		{Task{State: PROpen, Reason: "held", Held: true}, Release, PROpen},
+		{Task{State: PROpen, Reason: "conflict", PR: 3}, Kill, Closed},
+		{Task{State: PROpen, Reason: "ci", PR: 3}, Kill, Closed},
 		{Task{State: Blocked, Reason: "question"}, Answered, Working},
 		{Task{State: Blocked, Reason: "gave_up", FixAttempts: 2}, Retry, Ready},
 		{Task{State: Blocked, Reason: "turn_failed"}, Retry, Ready},
@@ -255,13 +257,18 @@ func TestFixesAreCountedCappedAndReset(t *testing.T) {
 	red := Event{Kind: PRObserved, Arg: "red"}
 	back := []Event{{Kind: Finished, Arg: "done"}, {Kind: Published, PR: 9}}
 
+	// The fix waits in pr_open for a slot (#1055), and starts when it gets one.
 	task, effects := step(t, open, red)
+	if task.State != PROpen || task.Reason != "ci" || task.FixAttempts != 1 || len(effects) != 0 {
+		t.Fatalf("first red: %+v %v, want pr_open: ci waiting for a slot", task, effects)
+	}
+	task, effects = step(t, task, Event{Kind: SlotGranted})
 	if task.State != Working || task.Reason != "ci" || task.FixAttempts != 1 || !slices.Equal(effects, []Effect{StartTurn}) {
-		t.Fatalf("first red: %+v %v", task, effects)
+		t.Fatalf("first red, given a slot: %+v %v", task, effects)
 	}
 	task, _ = step(t, task, back...)
-	task, _ = step(t, task, Event{Kind: PRObserved, Arg: "conflicting"})
-	if task.Reason != "conflict" || task.FixAttempts != 2 {
+	task, _ = step(t, task, Event{Kind: PRObserved, Arg: "conflicting"}, Event{Kind: SlotGranted})
+	if task.State != Working || task.Reason != "conflict" || task.FixAttempts != 2 {
 		t.Fatalf("second fix: %+v", task)
 	}
 	task, _ = step(t, task, back...)
@@ -280,7 +287,7 @@ func TestFixesAreCountedCappedAndReset(t *testing.T) {
 		t.Errorf("green: %+v, want no fixes counted", green)
 	}
 	more, _ := step(t, Task{State: PROpen, Reason: "checks", FixAttempts: 2}, Event{Kind: PRObserved, Arg: "red", FixCap: 5})
-	if more.State != Working || more.FixAttempts != 3 {
+	if more.State != PROpen || more.Reason != "ci" || more.FixAttempts != 3 {
 		t.Errorf("cap 5: %+v, want a third fix", more)
 	}
 	// A failed publish counts too, so a worker can't loop on a red check.

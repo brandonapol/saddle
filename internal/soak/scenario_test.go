@@ -31,10 +31,13 @@ const quotaReset = 90 * time.Second
 // overlap (the same Touches as the ticket before), after (After the ticket
 // before), kill (the owner kills it while it works, and autopilot makes its
 // ticket a new task), killpr (the owner kills it once its PR is open, then
-// retries it: the PR is closed and opened again).
+// retries it: the PR is closed and opened again), storm (CI gives no
+// verdict until more PRs are open than there are workers; then someone
+// pushes to main a change to every file each open PR changed, and every
+// open PR conflicts at once, #1055).
 var deck = []string{"none", "crash", "red", "overlap", "hang", "handmerge", "none", "quota", "conflict",
 	"unfinished", "flaky", "after", "auth", "handpush", "none", "wrapkill", "ask", "redx3", "dirty", "handclose",
-	"norules", "twobad", "breaks", "nochange", "none", "background", "kill", "killpr", "handrewrite"}
+	"norules", "twobad", "breaks", "nochange", "none", "background", "kill", "killpr", "handrewrite", "storm"}
 
 // skipped are the faults left out of every run, each with the bug that
 // keeps it out. An entry goes when its bug is fixed.

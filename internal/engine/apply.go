@@ -96,7 +96,8 @@ func (e *Engine) startTurn(ctx context.Context, a core.Action) error {
 	// its own is left as it is, and the worker is told.
 	var diverged *git.Divergence
 	for _, lt := range snap.Live {
-		if lt.ID == a.Task && lt.PR != 0 && lt.Worktree != "" && lt.Role != core.Orchestrator && (lt.State == string(core.Working) || lt.State == string(core.Ready)) {
+		if lt.ID == a.Task && lt.PR != 0 && lt.Worktree != "" && lt.Role != core.Orchestrator &&
+			(lt.State == string(core.Working) || lt.State == string(core.Ready) || core.WaitsForFix(core.Task{State: core.State(lt.State), Reason: lt.Reason})) {
 			if diverged, err = e.repo().Adopt(ctx, git.Worktree{Branch: lt.Branch, Dir: lt.Worktree}); err != nil {
 				return err
 			}
@@ -110,7 +111,8 @@ func (e *Engine) startTurn(ctx context.Context, a core.Action) error {
 		var err error
 		t, err = x.Task(a.Task)
 		ready := t.State == string(core.Ready)
-		if err != nil || (!ready && (t.State != string(core.Working) || t.Reason == "publishing")) {
+		fix := core.WaitsForFix(core.Task{State: core.State(t.State), Reason: t.Reason}) // a PR's fix, given its slot now (#1055)
+		if err != nil || (!ready && !fix && (t.State != string(core.Working) || t.Reason == "publishing")) {
 			return err // it moved on since the plan
 		}
 		if _, attached, err := x.Attached(a.Task); err != nil || attached {
@@ -125,13 +127,28 @@ func (e *Engine) startTurn(ctx context.Context, a core.Action) error {
 		case provider == "" && ready:
 			_, _, err = x.Transition(a.Task, core.Event{Kind: core.Waiting, Arg: "no_provider"})
 			return err
+		case provider == "" && fix: // it waits on in pr_open, and the plan sees no provider either
+			return nil
 		case provider == "": // the transition a turn that met its quota makes: it gives the slot back
 			_, _, err = x.Transition(a.Task, core.Event{Kind: core.TurnEnded, Arg: "quota"})
 			return errors.Join(err, x.AddEvent(a.Task, "no_provider", why))
-		case ready:
+		case (fix || ready) && role != core.Orchestrator:
+			// The plan may be from before another start took the last slot: a
+			// start still in flight looked like a task waiting for one (#1055).
+			setting, _, err := x.Setting(store.Workers)
+			if err != nil {
+				return err
+			}
+			if n, err := x.Working(); err != nil || n >= e.slots(setting.Value) {
+				return err // it waits, and the next plan, made after that start, says for what
+			}
+		}
+		if fix || ready {
 			if t, _, err = x.Transition(a.Task, core.Event{Kind: core.SlotGranted}); err != nil {
 				return err
 			}
+		}
+		if ready {
 			for _, id := range t.After { // one still live would have kept it ready
 				if dep, _ := x.Task(id); dep.State == string(core.Closed) {
 					body := fmt.Sprintf("%s (%s), which this task comes after, was closed without merging: its changes are not on the base branch.", dep.Name(), dep.Title)

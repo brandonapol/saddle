@@ -100,6 +100,7 @@ func Unsent(o Observation) (due []Notice, next int64) {
 func inbox(t ObservedTask) (Do, bool) {
 	switch {
 	case t.Pending == 0:
+	case WaitsForFix(t.Task) && !t.Others: // saddle's own fix message waits for the fix's slot
 	case t.State == Blocked || t.State == PROpen:
 		return DoDeliver, true
 	case t.State == Ready && t.Role == Orchestrator && !t.Held:
