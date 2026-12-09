@@ -172,8 +172,11 @@ var Table = []Rule{
 	// pr_open
 	{From: PROpen, On: PRObserved, Arg: "merged", To: Merged, Fix: -1, Effects: []Effect{RemoveWorktree, WakeOrchestrator}},
 	{From: PROpen, On: PRObserved, Arg: "closed", To: Closed, Reason: "pr_closed", Effects: []Effect{RemoveWorktree, WakeOrchestrator}},
-	{From: PROpen, On: PRObserved, Arg: "red", To: Working, Reason: "ci", Fix: +1, Effects: []Effect{StartTurn}},
-	{From: PROpen, On: PRObserved, Arg: "conflicting", To: Working, Reason: "conflict", Fix: +1, Effects: []Effect{StartTurn}},
+	// A fix waits in pr_open for a slot like any other turn (#1055).
+	{From: PROpen, On: PRObserved, Arg: "red", To: PROpen, Reason: "ci", Fix: +1},
+	{From: PROpen, On: PRObserved, Arg: "conflicting", To: PROpen, Reason: "conflict", Fix: +1},
+	{From: PROpen, FromReason: "ci", On: SlotGranted, Unheld: true, To: Working, Reason: "ci", Effects: []Effect{StartTurn}},
+	{From: PROpen, FromReason: "conflict", On: SlotGranted, Unheld: true, To: Working, Reason: "conflict", Effects: []Effect{StartTurn}},
 	{From: PROpen, On: PRObserved, Arg: "checks", To: PROpen, Reason: "checks"},
 	{From: PROpen, On: PRObserved, Arg: "review|queue", To: PROpen, Reason: ArgReason, Fix: -1},
 	{From: PROpen, On: ActionFailed, To: Blocked, Reason: "action_failed", Effects: []Effect{NotifyOwner, WakeOrchestrator}},

@@ -309,14 +309,20 @@ func (e *Engine) tick(ctx context.Context) (next time.Time, stop bool, err error
 	})
 }
 
+// slots is how many workers may be working at once: the workers setting,
+// whose stored value is given, else [limits] workers.
+func (e *Engine) slots(setting string) int {
+	if n, err := strconv.Atoi(setting); err == nil && n > 0 {
+		return n
+	}
+	return e.cfg().Limits.Workers
+}
+
 // observe turns one snapshot, the wrappers' locks and the last forge read
 // into what Plan decides from.
 func (e *Engine) observe(snap store.Snapshot, now int64) core.Observation {
-	o := core.Observation{Now: now, Slots: e.cfg().Limits.Workers, Config: e.config, Routes: e.routes(),
+	o := core.Observation{Now: now, Slots: e.slots(snap.Settings[store.Workers].Value), Config: e.config, Routes: e.routes(),
 		Providers: e.providers(snap), OutTold: snap.Settings[store.ProvidersOut].Value}
-	if n, err := strconv.Atoi(snap.Settings[store.Workers].Value); err == nil && n > 0 {
-		o.Slots = n
-	}
 	for _, t := range snap.Live {
 		o.Tasks = append(o.Tasks, e.observedTask(snap, t))
 		o.Tasks[len(o.Tasks)-1].PRClosed = prClosed(snap, t.ID)

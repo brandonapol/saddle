@@ -123,12 +123,24 @@ func (h *harness) check() error {
 			h.replay[task] = core.New(byID[task].role)
 		case slices.Contains(core.Kinds, kind):
 			h.stats.events[strings.TrimSuffix(e[2]+"("+arg+")", "()")]++
-			next, _, err := core.Transition(h.replay[task], core.Event{Kind: kind, Arg: arg, FixCap: h.cfg.Merge.FixAttempts})
+			prev := h.replay[task]
+			next, _, err := core.Transition(prev, core.Event{Kind: kind, Arg: arg, FixCap: h.cfg.Merge.FixAttempts})
 			if err != nil {
 				fail("event %s of t%d is not a transition the table allows: %v", e[0], task, err)
 				continue
 			}
 			h.replay[task] = next
+			// Every turn takes a slot but one a message or an answer starts
+			// (#1055): at no event are more working than [limits] workers.
+			switch {
+			case next.State != core.Working:
+				delete(h.unslotted, task)
+			case prev.State != core.Working:
+				h.unslotted[task] = kind == core.Message || kind == core.Answered
+			}
+			if n := h.slotted(); n > h.sc.Workers {
+				fail("event %s (%s of t%d) leaves %d turns that took a slot working, with %d workers", e[0], kind, task, n, h.sc.Workers)
+			}
 		}
 	}
 	live := map[int64]int{} // live tasks, by ticket
@@ -253,6 +265,17 @@ func (h *harness) check() error {
 	return nil
 }
 
+// slotted is how many workers are working on a turn that took a slot, as
+// the audit log has it.
+func (h *harness) slotted() (n int) {
+	for id, t := range h.replay {
+		if t.State == core.Working && t.Role != core.Orchestrator && !h.unslotted[id] {
+			n++
+		}
+	}
+	return n
+}
+
 // stuck lists the live tasks that have been where they are for longer than
 // the bound with nothing to explain it. A stored reason explains a wait
 // only while what it names is still so.
@@ -318,6 +341,8 @@ func (h *harness) stuck(q querier, tasks []row, byID map[int64]row) (out []strin
 			}
 			pending := pr.State == forge.Open && slices.ContainsFunc(pr.Checks, func(c forge.Check) bool { return c.State == forge.Pending })
 			switch t.reason {
+			case "conflict", "ci": // its fix waits for a slot
+				ok = working >= h.sc.Workers
 			case "checks":
 				ok = pending
 			case "review":

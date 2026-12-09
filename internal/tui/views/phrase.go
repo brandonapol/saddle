@@ -36,6 +36,8 @@ var phrases = map[string]struct {
 	"pr_open:checks":        {"checks %s", "# checks %s", tui.PROpen},
 	"pr_open:review":        {"▲ waiting on your review", "▲ # your review", tui.Needs},
 	"pr_open:queue":         {"green, auto-merge requested", "# green, merging", tui.Merged},
+	"pr_open:conflict":      {"conflict, fix needs a slot", "# conflict, needs slot", tui.Dim},
+	"pr_open:ci":            {"red CI, fix needs a slot", "# red CI, needs slot", tui.Dim},
 	"pr_open:held":          {"held by you", "", tui.Dim},
 	"merged:":               {"merged", "", tui.Merged},
 	"closed:killed":         {"killed", "", tui.Dim},

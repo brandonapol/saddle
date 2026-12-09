@@ -145,6 +145,9 @@ func Digest(o Observation, ended []ObservedTask, last int64) string {
 	}
 	b := "## Saddle digest\nThis is saddle's state now, read from its database. Trust it over what you remember: you may be a new session taking over, and a message below may be one an earlier turn was cut short on, so check here before you act on it twice.\n"
 	b += fmt.Sprintf("Modes: %s.\nSlots: %d of %d working.", modes, working, o.Slots)
+	if working > o.Slots { // every turn the scheduler starts takes a slot (#1055): these are the ones it does not start
+		b += " Over the limit: a turn for a message or an answer takes no slot, and a lowered limit stops no turn."
+	}
 	if out != "" {
 		b += " Providers out: " + out[2:] + "."
 	}

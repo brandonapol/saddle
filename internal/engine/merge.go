@@ -166,7 +166,8 @@ func (e *Engine) observePR(ctx context.Context, a core.Action) error {
 		if err == nil && arg == "closed" { // what a retry of the task goes by
 			err = x.PutPR(store.PR{Task: t.ID, Number: t.PR, State: string(forge.Closed)})
 		}
-		if err != nil || after.State != string(core.Working) {
+		fix := core.WaitsForFix(core.Task{State: core.State(after.State), Reason: after.Reason}) // the message waits with it for its slot
+		if err != nil || (after.State != string(core.Working) && !fix) {
 			return stillPublishing(err) // it moved on, or it is merged, closed, waiting, or gave up
 		}
 		msg.To, msg.Sender = t.ID, "saddle"

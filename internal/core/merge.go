@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"sort"
@@ -109,9 +110,10 @@ func (o Observation) prActions() map[int64]Action {
 			event = "review" // green, and waiting on a person: a reviewer, or the owner with automerge off
 		}
 		a := Action{Task: t.ID, Inputs: p.HeadSHA}
+		reason := map[string]string{"red": "ci", "conflicting": "conflict"}[event] // the reason the event leaves it with
 		switch {
 		case (event == "red" || event == "conflicting") && f.BaseRed: // no fix starts while base itself is red
-		case event == "red" || event == "conflicting" || (!t.Held && event != t.Reason):
+		case !t.Held && cmp.Or(reason, event) != t.Reason: // a held task's fix waits for release
 			a.Do, a.Arg = DoObservePR, event
 		case p.NeedsHuman:
 			a.Do = DoUnlabel

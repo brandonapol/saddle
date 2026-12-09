@@ -115,7 +115,9 @@ its that are gone are listed at the end.
   first.
 - **`after`**: a task that waits until another has *merged*. Never a
   stacked branch.
-- **slot**: room for one running worker.
+- **slot**: room for one running worker. Every turn the scheduler starts
+  takes one, a PR's fix too; the orchestrator's turns and a turn a message
+  or an answer starts do not.
 - **route**: choose a provider and model for a task from its difficulty.
 - **check**: the repo's own gate command (`make check`), run before a
   branch is pushed. CI's results are **checks** on the PR.
@@ -131,7 +133,9 @@ its that are gone are listed at the end.
   the PR template, conventions, attribution, merge method, required checks
   and reviews.
 - **fix in place**: red CI or a conflict goes back to the same task, on the
-  same branch and PR.
+  same branch and PR. The fix waits for a slot in `pr_open` with the reason
+  `ci` or `conflict` (the same reasons the fix's turn then has in
+  `working`), ahead of new work, oldest PR first.
 - **merged**: the PR is in base. Only this counts as done. The forge does
   it; saddle asks: for auto-merge, or, where base requires no checks, for a
   plain merge once the checks that count have passed.
@@ -288,7 +292,7 @@ A task is in exactly one state, with a reason.
 | `ready` | waiting to start | `slot`, `after:<task>`, `overlap:<task>`, `no_provider`, `held`, `wake` (the orchestrator between turns) |
 | `working` | a turn is running or about to, or saddle is publishing its result | `new`, `message`, `unfinished`, `publishing`, `conflict`, `ci`, `check`, `rules` |
 | `blocked` | waiting on an answer | `question`, `gave_up`, `turn_failed`, `action_failed` |
-| `pr_open` | published, not merged | `checks`, `review`, `queue`, `held` |
+| `pr_open` | published, not merged | `checks`, `review`, `queue`, `conflict`, `ci`, `held` |
 | `merged` | on base; terminal | |
 | `closed` | ended without merging; terminal | `killed`, `no_change`, `pr_closed` |
 

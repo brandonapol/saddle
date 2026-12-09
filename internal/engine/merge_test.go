@@ -116,6 +116,15 @@ func (m *merges) run() (did []string) {
 		obs := m.e.observe(m.snap(), m.clock.Now().UnixMilli())
 		applied := 0
 		for _, a := range core.Plan(obs) {
+			if t := task(m.snap(), a.Task); a.Do == core.DoStartTurn && core.WaitsForFix(core.Task{State: core.State(t.State), Reason: t.Reason}) {
+				// The slot a fix waits for (#1055), and no wrapper: these tests run no turn.
+				m.tx(func(x *store.Tx) error {
+					_, _, err := x.Transition(a.Task, core.Event{Kind: core.SlotGranted})
+					return err
+				})
+				applied++
+				continue
+			}
 			if a.Do == core.DoStartTurn || a.Do == core.DoCreateWorktree || a.After > obs.Now {
 				continue
 			}

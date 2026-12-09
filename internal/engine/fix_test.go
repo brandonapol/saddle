@@ -274,3 +274,66 @@ func TestAForgeReadIsWrittenForDisplay(t *testing.T) {
 		t.Errorf("%s = %q, want pending", baseChecks, got)
 	}
 }
+
+// #1055: a fix takes a slot like any other turn. With one worker, of two
+// PRs that conflict at once the older is fixed and the younger waits in
+// pr_open with its message held; the owner's message is not held behind it.
+func TestConflictFixesWaitForASlot(t *testing.T) {
+	m := newMerges(t, required(), func(o *Options) { o.Config.Limits.Workers = 1 })
+	older, olderPR := m.open()
+	younger, youngerPR := m.open()
+	m.f.SetMergeable(olderPR, forge.Conflicting)
+	m.f.SetMergeable(youngerPR, forge.Conflicting)
+	m.run()
+	m.want(older, "working: conflict")
+	m.want(younger, "pr_open: conflict")
+	if got := m.inbox(younger); !strings.Contains(got, "conflict: Your PR #2 conflicts") {
+		t.Errorf("the waiting fix's message is not kept for its turn:\n%s", got)
+	}
+	if did := m.read(); slices.ContainsFunc(did, func(d string) bool { return strings.HasPrefix(d, "observe_pr:t2") || strings.HasPrefix(d, "deliver") }) {
+		t.Errorf("the waiting fix was observed or delivered again: %v", did)
+	}
+	m.want(younger, "pr_open: conflict")
+	if n := task(m.snap(), younger).FixAttempts; n != 1 {
+		t.Errorf("the waiting fix counted %d fixes; want 1", n)
+	}
+	// The older one's fix ends: its slot goes to the younger.
+	m.republish(older, olderPR, "fixed")
+	m.f.SetMergeable(olderPR, forge.MergeClean)
+	m.read()
+	m.want(younger, "working: conflict")
+
+	// The owner's message to a fix that waits is delivered at once.
+	third, thirdPR := m.open()
+	m.f.SetMergeable(thirdPR, forge.Conflicting)
+	m.read()
+	m.want(third, "pr_open: conflict")
+	m.tx(func(x *store.Tx) error {
+		_, err := x.Send(store.Message{To: third, Sender: "owner", Body: "look at this first"})
+		return err
+	})
+	m.run()
+	m.want(third, "working: message")
+}
+
+// #1055: a start planned before another start took the last slot gives no
+// slot: the grant counts the working tasks in its own transaction.
+func TestAStartPlannedBeforeTheLastSlotWentWaits(t *testing.T) {
+	m := newMerges(t, required(), func(o *Options) { o.Config.Limits.Workers = 1 })
+	busy, _ := m.open()
+	waiting, _ := m.open()
+	m.tx(func(x *store.Tx) error {
+		for _, id := range []int64{busy, waiting} {
+			if _, _, err := x.Transition(id, core.Event{Kind: core.PRObserved, Arg: "conflicting"}); err != nil {
+				return err
+			}
+		}
+		_, _, err := x.Transition(busy, core.Event{Kind: core.SlotGranted})
+		return err
+	})
+	if err := m.e.startTurn(bg, core.Action{Do: core.DoStartTurn, Task: waiting}); err != nil {
+		t.Fatal(err)
+	}
+	m.want(busy, "working: conflict")
+	m.want(waiting, "pr_open: conflict")
+}

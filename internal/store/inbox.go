@@ -14,9 +14,10 @@ type Pending struct {
 	Task      int64
 	Last      int64 // the id of the newest one
 	Interrupt bool  // one of them asks for the running turn to be stopped
+	Others    bool  // one of them is from someone other than saddle
 }
 
-const undeliveredQuery = `SELECT to_task, MAX(id), MAX(kind = 'interrupt') FROM inbox
+const undeliveredQuery = `SELECT to_task, MAX(id), MAX(kind = 'interrupt'), MAX(COALESCE(sender, '') NOT IN ('saddle', '')) FROM inbox
 	WHERE delivered_attempt IS NULL AND to_task IN (SELECT id FROM tasks WHERE state NOT IN ('merged','closed'))
 	GROUP BY to_task LIMIT ?`
 
@@ -26,7 +27,7 @@ func scanPending(rows *sql.Rows, err error) (out []Pending, _ error) {
 	}
 	for rows.Next() {
 		var p Pending
-		if err := rows.Scan(&p.Task, &p.Last, &p.Interrupt); err != nil {
+		if err := rows.Scan(&p.Task, &p.Last, &p.Interrupt, &p.Others); err != nil {
 			rows.Close()
 			return nil, err
 		}
