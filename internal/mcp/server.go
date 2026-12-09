@@ -84,7 +84,11 @@ func Do(ctx context.Context, s *store.Store, c Caller, name string, a Args) (r R
 		}
 	}
 	q := &call{a: a}
-	if chat := a.str("task") == orch; chat || c.Connected { // the orchestrator's task is made on first use
+	chat := a.str("task") == orch
+	if a["task"] != nil && !chat { // a task named by its ref, whoever calls
+		q.task, err = taskID(a.str("task"))
+	}
+	if err == nil && (chat || c.Connected) { // the orchestrator's task is made on first use
 		err = s.Tx(ctx, func(x *store.Tx) error {
 			t, err := x.Orchestrator()
 			if chat {
@@ -96,8 +100,6 @@ func Do(ctx context.Context, s *store.Store, c Caller, name string, a Args) (r R
 			}
 			return err
 		})
-	} else if a["task"] != nil {
-		q.task, err = taskID(a.str("task"))
 	}
 	if q.c = c; err != nil {
 		return r, err
