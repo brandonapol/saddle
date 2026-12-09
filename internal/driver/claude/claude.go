@@ -39,6 +39,11 @@ var turnEnv = []string{
 // summaryMax caps a tool event's summary of its input.
 const summaryMax = 200
 
+// attributionOff is the settings a turn gets when the repo forbids AI
+// attribution: no commit trailer, no PR footer, no session link. It is the
+// same as saddle's own .claude/settings.json.
+const attributionOff = `{"attribution":{"commit":"","pr":"","sessionUrl":false}}`
+
 func init() { driver.Register(Driver{}) }
 
 // Driver is the claude driver. Bin is the CLI to run; empty means "claude"
@@ -105,6 +110,9 @@ func (d Driver) Attach(session string) driver.Cmd {
 func (d Driver) cmd(t driver.Turn, session string) driver.Cmd {
 	c := driver.Cmd{Stdin: t.Prompt, Env: slices.Clone(turnEnv)}
 	argv := []string{d.bin(), "-p", "--output-format", "stream-json", "--verbose"}
+	if t.Attribution == "none" {
+		argv = append(argv, "--settings", attributionOff)
+	}
 	if t.Model != "" {
 		argv = append(argv, "--model", t.Model)
 	}

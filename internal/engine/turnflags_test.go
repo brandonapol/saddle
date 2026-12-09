@@ -45,7 +45,8 @@ func TestTurnFlagsForEachProviderAndRole(t *testing.T) {
 		"-env=GIT_CONFIG_KEY_0=url./saddle: an agent does not push. Call the finish tool and saddle checks, pushes and opens the PR.pushInsteadOf",
 		"-env=GIT_CONFIG_VALUE_0=" + filepath.Join(filepath.Dir(w.o.Repo.Dir), "origin.git"), "-env=GIT_CONFIG_COUNT=1",
 	}
-	timing := []string{"-idle=30m0s", "-grace=10s"}
+	// Unset [repo] attribution is none, and the turn says so.
+	timing := []string{"-idle=30m0s", "-grace=10s", "-attribution=none"}
 	for _, c := range []struct {
 		provider, role string
 		want           []string
@@ -74,6 +75,9 @@ func TestTurnFlagsForEachProviderAndRole(t *testing.T) {
 		}
 		got, err := e.turnFlags(bg, c.role, c.provider, worktree)
 		want := append(slices.Clone(timing), c.want...)
+		if c.provider == "no-such-provider" {
+			want = slices.Clone(timing[:2]) // no driver, so no rules are read for it
+		}
 		if c.want != nil {
 			want = append(want, env...)
 		}
@@ -430,5 +434,17 @@ func TestRealOrchestratorTurns(t *testing.T) {
 				unwritten(t, w)
 			})
 		})
+	}
+}
+
+// The attribution rule travels to the turn from saddle's config alone, so a
+// repo that allows the credit gets allowed even with no forge to ask.
+func TestTurnFlagsCarryAllowedAttribution(t *testing.T) {
+	w := newWorld(t)
+	w.o.Config.Repo.Attribution = "allowed"
+	e := &Engine{o: w.o}
+	got, err := e.turnFlags(bg, "", "claude", "")
+	if err != nil || !slices.Contains(got, "-attribution=allowed") || slices.Contains(got, "-attribution=none") {
+		t.Errorf("turn flags = %q, %v; want -attribution=allowed", got, err)
 	}
 }

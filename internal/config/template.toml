@@ -9,7 +9,7 @@
 [repo]
 base = "main"                          # the base branch
 #check = "make check"                  # run before a task's branch is pushed; unset = no check
-#attribution = "none"                  # "none" | "allowed"; unset = from the repo's rules (AGENTS.md, CLAUDE.md)
+#attribution = "none"                  # "none" | "allowed"; unset = "none": no AI footer or trailer in a PR or commit. "allowed" lets a worker keep the credit
 #commit_convention = '^(feat|fix): .+' # a regex each commit subject must match; unset = from the repo's rules
 #title_convention = '^(feat|fix): .+'  # a regex each PR title must match; unset = from the repo's rules
 

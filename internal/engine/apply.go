@@ -314,6 +314,13 @@ func (e *Engine) turnFlags(ctx context.Context, role, provider, worktree string)
 	if !ok {
 		return flags, nil
 	}
+	// The rule is saddle's config alone, so a turn does not wait on the forge
+	// for it; with no forge ([forge] cli = "none") it is the same.
+	attribution, err := rules.AttributionFor(cfg.Repo.Attribution)
+	if err != nil {
+		return nil, err
+	}
+	flags = append(flags, "-attribution="+attribution)
 	var gitDirs []string
 	if worktree != "" { // the orchestrator has none, and commits nothing
 		if gitDirs, err = e.repo().CommitDirs(ctx, worktree); err != nil {

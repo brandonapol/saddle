@@ -394,3 +394,17 @@ func TestATurnKeepsBashInTheForegroundWithALongTimeout(t *testing.T) {
 		}
 	}
 }
+
+// With the repo's attribution "none" the CLI's own footer and trailers are
+// off, as saddle's .claude/settings.json turns them off for this repo; with
+// "allowed" or unset the CLI keeps its default.
+func TestAttributionSwitch(t *testing.T) {
+	base := []string{"claude", "-p", "--output-format", "stream-json", "--verbose"}
+	off := []string{"--settings", `{"attribution":{"commit":"","pr":"","sessionUrl":false}}`}
+	for attr, extra := range map[string][]string{"none": off, "allowed": nil, "": nil} {
+		argv := Driver{}.Start(driver.Turn{Attribution: attr}).Argv
+		if want := append(slices.Clone(base), extra...); !slices.Equal(argv, want) {
+			t.Errorf("attribution %q:\n got %q\nwant %q", attr, argv, want)
+		}
+	}
+}

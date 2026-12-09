@@ -45,6 +45,9 @@ type Options struct {
 	// Args, Allow and Deny go to the driver as they are: the engine decided
 	// them, from the driver's Permit and [providers.<name>] args.
 	Args, Allow, Deny []string
+	// Attribution is the repo's rule, "none" or "allowed": a driver whose
+	// CLI can drop its own attribution does so for "none".
+	Attribution string
 	// Env is added to the CLI's environment, KEY=VALUE, after the driver's.
 	Env []string
 	// Log is the attempt's log, already open and locked, as Spawn hands it
@@ -58,6 +61,7 @@ type Options struct {
 func (o *Options) Flags(fs *flag.FlagSet) {
 	fs.DurationVar(&o.IdleTimeout, "idle", 0, "end the turn as timeout after this long with no output (default 20m)")
 	fs.DurationVar(&o.Grace, "grace", 0, "how long the CLI gets to exit before it is killed (default 10s)")
+	fs.StringVar(&o.Attribution, "attribution", "", "the repo's attribution rule, none or allowed (default none)")
 	for name, list := range map[string]*[]string{"arg": &o.Args, "allow": &o.Allow, "deny": &o.Deny, "env": &o.Env} {
 		fs.Func(name, "one "+name+" of the CLI's turn, as the engine decided it (repeatable)", func(v string) error {
 			*list = append(*list, v)
@@ -209,6 +213,7 @@ func (r *run) command(d driver.Driver, msgs []store.Message) (driver.Turn, drive
 		Dir:    Dir(state, r.task.ID, r.att.ID),
 		Model:  r.att.Model,
 		Args:   r.o.Args, Allow: r.o.Allow, Deny: r.o.Deny,
+		Attribution: r.o.Attribution,
 	}
 	if t.Cwd == "" { // the orchestrator has no worktree: it runs in the repo
 		t.Cwd = filepath.Dir(state)
