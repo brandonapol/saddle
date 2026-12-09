@@ -129,7 +129,7 @@ func Validate(r Rules, pr PR) (out []Violation) {
 			}
 			for _, re := range attributionRes {
 				for _, line := range re.FindAllString(text, -1) {
-					out = append(out, Violation{"attribution", r.AttributionSource, fmt.Sprintf("%s credits an AI tool: remove the line %q", where, strings.TrimSpace(line))})
+					out = append(out, Violation{"attribution", "saddle", fmt.Sprintf("%s credits an AI tool: remove the line %q", where, strings.TrimSpace(line))})
 				}
 			}
 		}
@@ -166,7 +166,7 @@ func Brief(r Rules) string {
 	}
 	b.WriteString("- If your task has a ticket, the body says `Closes #<ticket number>`.\n")
 	if r.Attribution == AttributionNone {
-		fmt.Fprintf(&b, "- No AI attribution (%s): no `Co-Authored-By` trailer naming an AI tool, no `Claude-Session` trailer and no \"Generated with\" line, in any commit or in the PR body.\n", r.AttributionSource)
+		b.WriteString("- No AI attribution: no `Co-Authored-By` trailer naming an AI tool, no `Claude-Session` trailer and no \"Generated with\" line, in any commit or in the PR body.\n")
 	}
 	switch method := MergeMethod(r); {
 	case method == forge.Squash && r.Repo.SquashTitle == "pr_title":

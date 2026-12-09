@@ -17,7 +17,9 @@ import (
 	"github.com/brandonapol/saddle/internal/store"
 )
 
-// Attribution values: whether a commit or PR may credit an AI tool.
+// Attribution values: whether a commit or PR may credit an AI tool. Unset
+// means none: a PR without the footer breaks no repo's rules, and a repo
+// that wants the credit says so in [repo] attribution.
 const (
 	AttributionNone    = "none"
 	AttributionAllowed = "allowed"
@@ -49,24 +51,20 @@ type Convention struct {
 type Rules struct {
 	// Templates holds the repo's PR templates. With several, a PR body
 	// follows any one of them.
-	Templates []Template
-	Commit    Convention
-	Title     Convention
-	// Attribution is "none" or "allowed"; AttributionSource is where that
-	// was written, for example "AGENTS.md:4".
-	Attribution       string
-	AttributionSource string
-	Repo              forge.Settings // merge methods, squash settings, required checks and reviews
-	Method            forge.Method   // [merge] method, "" when unset
-	Hash              string         // of the files and config the rules were read from
+	Templates   []Template
+	Commit      Convention
+	Title       Convention
+	Attribution string         // "none" or "allowed"
+	Repo        forge.Settings // merge methods, squash settings, required checks and reviews
+	Method      forge.Method   // [merge] method, "" when unset
+	Hash        string         // of the files and config the rules were read from
 }
 
 // sources is every local input to the rules: what the hash covers.
 type sources struct {
 	Config     Config
 	Templates  []Template
-	Agents     []Template // AGENTS.md and CLAUDE.md
-	Commitlint Template   // the commitlint config, if the repo has one
+	Commitlint Template // the commitlint config, if the repo has one
 }
 
 func (s sources) hash() string {
@@ -130,18 +128,15 @@ func readSources(repo string, cfg Config) (sources, error) {
 	}
 	for _, e := range root {
 		name := e.Name()
-		agents := name == "AGENTS.md" || name == "CLAUDE.md"
 		commitlint := strings.HasPrefix(name, ".commitlintrc") || strings.HasPrefix(name, "commitlint.config.")
-		if e.IsDir() || (!agents && !commitlint) {
+		if e.IsDir() || !commitlint {
 			continue
 		}
 		t, err := read(name)
 		if err != nil {
 			return src, err
 		}
-		if agents {
-			src.Agents = append(src.Agents, t)
-		} else if src.Commitlint.Path == "" {
+		if src.Commitlint.Path == "" {
 			src.Commitlint = t
 		}
 	}
@@ -151,11 +146,6 @@ func readSources(repo string, cfg Config) (sources, error) {
 // conventional is the subject commitlint's default parser accepts:
 // type(scope)!: subject.
 const conventional = `^[a-z]+(\([^)]+\))?!?: \S`
-
-// forbidsRe finds a sentence in AGENTS.md or CLAUDE.md that forbids
-// crediting an AI: a negation and then "co-author", "generated with" or
-// "attribution", before the sentence or paragraph ends.
-var forbidsRe = regexp.MustCompile(`(?i)\b(no|not|never|don't|without|forbid\w*|omit)\b(?:[^.\n]|\n[^.\n])*?(co-?author|generated[ -]with|attribution)`)
 
 func build(src sources, set forge.Settings) (Rules, error) {
 	cfg := src.Config
@@ -182,22 +172,25 @@ func build(src sources, set forge.Settings) (Rules, error) {
 	if cfg.TitleConvention != "" {
 		r.Title = Convention{cfg.TitleConvention, "[repo] title_convention"}
 	}
-	switch cfg.Attribution {
-	case AttributionNone, AttributionAllowed:
-		r.Attribution, r.AttributionSource = cfg.Attribution, "[repo] attribution"
-	case "":
-		r.Attribution = AttributionAllowed
-		for _, a := range src.Agents {
-			if loc := forbidsRe.FindStringIndex(a.Text); loc != nil {
-				line := 1 + strings.Count(a.Text[:loc[0]], "\n")
-				r.Attribution, r.AttributionSource = AttributionNone, fmt.Sprintf("%s:%d", a.Path, line)
-				break
-			}
-		}
-	default:
-		return r, fmt.Errorf("[repo] attribution = %q: want %q or %q", cfg.Attribution, AttributionNone, AttributionAllowed)
+	a, err := AttributionFor(cfg.Attribution)
+	if err != nil {
+		return r, err
 	}
+	r.Attribution = a
 	return r, nil
+}
+
+// AttributionFor is the attribution rule [repo] attribution gives: unset or
+// "none" is none, "allowed" is allowed. It reads no files and no forge, so a
+// turn can ask it without either.
+func AttributionFor(value string) (string, error) {
+	switch value {
+	case "", AttributionNone:
+		return AttributionNone, nil
+	case AttributionAllowed:
+		return AttributionAllowed, nil
+	}
+	return "", fmt.Errorf("[repo] attribution = %q: want %q or %q", value, AttributionNone, AttributionAllowed)
 }
 
 // Load reads the repo's rules from the files under repo, the forge's

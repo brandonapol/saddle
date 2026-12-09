@@ -672,12 +672,16 @@ forge again until it has answered.
 
 `rules.Load` reads, once per engine start and when the files change: the PR
 template, the merge methods the repo allows and its squash title and message
-settings, required checks and reviews from branch protection and rulesets, the commit
-convention if the repo declares one, and the attribution rule (from
-`AGENTS.md` or config). They reach the worker in its brief, and
+settings, required checks and reviews from branch protection and rulesets, and the commit
+convention if the repo declares one. The attribution rule is `[repo]
+attribution`: unset means `none`, so no AI footer or trailer, and saddle does
+not read the repo's prose to decide otherwise. A repo that wants the credit
+sets `allowed`. The rules reach the worker in its brief, and
 `rules.Validate` checks the result deterministically: every template heading
 present and in order, no template comment left in, the title matches the
-convention, no forbidden trailer or footer.
+convention, no forbidden trailer or footer. A `none` turn also tells the CLI
+to drop its own attribution (claude: `--settings`), so the model does not
+add the footer itself.
 
 Because the forge performs the merge, the repo's merge method, its
 squash-commit template, required checks, required reviews and CODEOWNERS

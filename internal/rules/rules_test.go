@@ -66,8 +66,8 @@ func TestThisRepo(t *testing.T) {
 	if len(r.Templates) != 1 || r.Templates[0].Path != ".github/pull_request_template.md" {
 		t.Fatalf("templates = %+v, want the one in .github", r.Templates)
 	}
-	if r.Attribution != AttributionNone || !strings.HasPrefix(r.AttributionSource, "AGENTS.md:") {
-		t.Fatalf("attribution = %q from %q, want none from AGENTS.md", r.Attribution, r.AttributionSource)
+	if r.Attribution != AttributionNone {
+		t.Fatalf("attribution = %q, want none: unset means none", r.Attribution)
 	}
 	if r.Commit.Pattern != "" || r.Title.Pattern != "" {
 		t.Errorf("this repo declares no commit convention, got %+v and %+v", r.Commit, r.Title)
@@ -79,11 +79,11 @@ func TestThisRepo(t *testing.T) {
 	}
 	pr.Body = good + "\n" + footer + "\n"
 	vs := Validate(r, pr)
-	if len(vs) != 1 || vs[0].Rule != "attribution" || !strings.Contains(vs[0].String(), "AGENTS.md") || !strings.Contains(vs[0].Detail, "Generated with") {
-		t.Errorf("a body with a Claude footer: got %v, want one attribution violation naming AGENTS.md", vs)
+	if len(vs) != 1 || vs[0].Rule != "attribution" || !strings.Contains(vs[0].String(), "saddle") || !strings.Contains(vs[0].Detail, "Generated with") {
+		t.Errorf("a body with a Claude footer: got %v, want one attribution violation from saddle", vs)
 	}
 	brief := Brief(r)
-	for _, want := range []string{r.Templates[0].Text, "AGENTS.md", "Closes #", "squash"} {
+	for _, want := range []string{r.Templates[0].Text, "No AI attribution", "Closes #", "squash"} {
 		if !strings.Contains(brief, strings.TrimSpace(want)) {
 			t.Errorf("the brief lacks %q:\n%s", want, brief)
 		}
@@ -186,20 +186,20 @@ func TestConventions(t *testing.T) {
 }
 
 func TestAttribution(t *testing.T) {
-	forbids := "# Notes\n\n## Commits\n- Do not add Claude (or any AI) as a\n  co-author. Commit messages are plain.\n"
+	// quark's AGENTS.md says in prose that the footer is rejected. Saddle
+	// does not read prose: unset is none whatever the docs say.
+	quark := "# Notes\n\n## Commits\n\nIt also installs a commit-msg hook that **rejects AI attribution** in a commit message.\n"
 	cases := []struct {
-		name   string
-		files  map[string]string
-		cfg    Config
-		want   string // the attribution setting
-		source string
+		name  string
+		files map[string]string
+		cfg   Config
+		want  string // the attribution setting
 	}{
-		{"nothing written", nil, Config{}, AttributionAllowed, ""},
-		{"AGENTS.md forbids", map[string]string{"AGENTS.md": forbids}, Config{}, AttributionNone, "AGENTS.md:4"},
-		{"CLAUDE.md forbids", map[string]string{"CLAUDE.md": "Never add a Generated-with line.\n"}, Config{}, AttributionNone, "CLAUDE.md:1"},
-		{"AGENTS.md says nothing of it", map[string]string{"AGENTS.md": "Run make check. Do not push red.\n\nCo-authors are welcome.\n"}, Config{}, AttributionAllowed, ""},
-		{"config allows over AGENTS.md", map[string]string{"AGENTS.md": forbids}, Config{Attribution: AttributionAllowed}, AttributionAllowed, "[repo] attribution"},
-		{"config forbids", nil, Config{Attribution: AttributionNone}, AttributionNone, "[repo] attribution"},
+		{"nothing written", nil, Config{}, AttributionNone},
+		{"AGENTS.md says it in prose", map[string]string{"AGENTS.md": quark}, Config{}, AttributionNone},
+		{"CLAUDE.md forbids", map[string]string{"CLAUDE.md": "Never add a Generated-with line.\n"}, Config{}, AttributionNone},
+		{"config allows", map[string]string{"AGENTS.md": quark}, Config{Attribution: AttributionAllowed}, AttributionAllowed},
+		{"config forbids", nil, Config{Attribution: AttributionNone}, AttributionNone},
 	}
 	pr := PR{
 		Title:   "a title",
@@ -209,22 +209,25 @@ func TestAttribution(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			r := load(t, repo(t, c.files), c.cfg, forge.Settings{})
-			if r.Attribution != c.want || r.AttributionSource != c.source {
-				t.Fatalf("attribution = %q from %q, want %q from %q", r.Attribution, r.AttributionSource, c.want, c.source)
+			if r.Attribution != c.want {
+				t.Fatalf("attribution = %q, want %q", r.Attribution, c.want)
 			}
 			vs := Validate(r, pr)
 			if c.want == AttributionAllowed {
 				if len(vs) != 0 {
 					t.Errorf("attribution is allowed, got %v", vs)
 				}
+				if strings.Contains(Brief(r), "attribution") {
+					t.Errorf("the brief forbids attribution the rules allow:\n%s", Brief(r))
+				}
 				return
 			}
 			// The footer and the two AI trailers; the human co-author stays.
-			if len(vs) != 3 || !has(vs, "attribution", c.source, "the PR body") || !has(vs, "attribution", c.source, trailer) || !has(vs, "attribution", c.source, "Claude-Session: abc") {
-				t.Errorf("violations = %v, want the footer and both trailers, from %s", vs, c.source)
+			if len(vs) != 3 || !has(vs, "attribution", "saddle", "the PR body") || !has(vs, "attribution", "saddle", trailer) || !has(vs, "attribution", "saddle", "Claude-Session: abc") {
+				t.Errorf("violations = %v, want the footer and both trailers", vs)
 			}
-			if !strings.Contains(Brief(r), c.source) {
-				t.Errorf("the brief does not name %s", c.source)
+			if !strings.Contains(Brief(r), "No AI attribution") {
+				t.Errorf("the brief does not forbid attribution:\n%s", Brief(r))
 			}
 		})
 	}
@@ -311,17 +314,16 @@ func TestCurrent(t *testing.T) {
 	if again := current(Config{}, false); !reflect.DeepEqual(first, again) || reads() != 1 {
 		t.Fatalf("unchanged sources: %d forge reads, want 1 (rules equal: %v)", reads(), reflect.DeepEqual(first, again))
 	}
-	// A file changes.
+	// A file the rules do not read changes: nothing is read again.
 	if err := os.WriteFile(filepath.Join(dir, "AGENTS.md"), []byte("No AI co-author trailers.\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	changed := current(Config{}, false)
-	if changed.Attribution != AttributionNone || changed.Hash == first.Hash || reads() != 2 {
-		t.Fatalf("after AGENTS.md changed: attribution %q, %d forge reads, want none and 2", changed.Attribution, reads())
+	if changed := current(Config{}, false); changed.Hash != first.Hash || reads() != 1 {
+		t.Fatalf("after AGENTS.md changed: %d forge reads, want 1 and the same hash", reads())
 	}
 	// The config changes.
-	if r := current(Config{Attribution: AttributionAllowed}, false); r.Attribution != AttributionAllowed || reads() != 3 {
-		t.Fatalf("after the config changed: attribution %q, %d forge reads, want allowed and 3", r.Attribution, reads())
+	if r := current(Config{Attribution: AttributionAllowed}, false); r.Attribution != AttributionAllowed || reads() != 2 {
+		t.Fatalf("after the config changed: attribution %q, %d forge reads, want allowed and 2", r.Attribution, reads())
 	}
 	// The forge's settings change: seen on reload, which the engine asks for at start.
 	f.SetSettings(forge.Settings{Methods: []forge.Method{forge.Rebase}})
@@ -339,5 +341,18 @@ func TestCurrent(t *testing.T) {
 	}
 	if _, err := Load(ctx, dir, f, Config{}); !errors.Is(err, boom) {
 		t.Fatalf("Load err = %v, want boom", err)
+	}
+}
+
+// AttributionFor is the rule the config gives, with no files and no forge:
+// unset is none, and anything but none or allowed is an error.
+func TestAttributionFor(t *testing.T) {
+	for in, want := range map[string]string{"": AttributionNone, AttributionNone: AttributionNone, AttributionAllowed: AttributionAllowed} {
+		if got, err := AttributionFor(in); err != nil || got != want {
+			t.Errorf("AttributionFor(%q) = %q, %v; want %q", in, got, err, want)
+		}
+	}
+	if _, err := AttributionFor("some"); err == nil {
+		t.Error(`AttributionFor("some") accepted a value that is neither none nor allowed`)
 	}
 }

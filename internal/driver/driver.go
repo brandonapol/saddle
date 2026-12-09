@@ -61,6 +61,10 @@ type Turn struct {
 	Allow []string // tools the agent may use without asking
 	Deny  []string // tools the agent may not use
 	Args  []string // extra arguments from config, passed through as they are
+	// Attribution is the repo's rule: "none" when the CLI's own footer and
+	// trailers must go, "allowed" when they may stay. A driver whose CLI has
+	// no such switch ignores it.
+	Attribution string
 }
 
 // MCP is the stdio MCP server an agent is given. A zero MCP gives none.
