@@ -23,6 +23,7 @@ var digestCases = map[string]struct {
 	"busy": {
 		o: Observation{Now: 600 * minute, Slots: 3, EscalateAfter: 10 * minute, Modes: Modes{Autopilot: true, Tasks: 5, Made: 5},
 			Providers: []Provider{{Name: "claude"}, {Name: "codex", Out: true, OutUntil: 642 * minute}, {Name: "grok", Out: true}},
+			Attempts:  []ObservedAttempt{{ID: 1, Task: 2, Alive: true}},
 			Tasks: []ObservedTask{
 				orchestrator(1, "working:new"),
 				digestTask(2, "working:new", 588, "Add a retry to the forge client", func(t *ObservedTask) { t.Route.Provider = "claude" }),
@@ -44,6 +45,16 @@ var digestCases = map[string]struct {
 			digestTask(10, "merged", 200, "Long ago", nil),
 		},
 		last: 586 * minute,
+	},
+	// t63's turn cannot start: the digest says so, and quotes why.
+	"failing": {
+		o: Observation{Now: 600 * minute, Slots: 4, Tasks: []ObservedTask{orchestrator(1, "working:new"),
+			digestTask(63, "working:conflict", 480, "Rebase onto base", func(t *ObservedTask) { t.PR = 4562 }),
+			digestTask(64, "working:new", 590, "Has a turn", nil)},
+			Attempts: []ObservedAttempt{{ID: 9, Task: 64, Alive: true}},
+			Retries: []ObservedRetry{{Key: "start_turn:t63", Attempts: 36, Since: 420 * minute,
+				LastError: "git rebase origin/main: exit 1\nCONFLICT (content): Merge conflict in a.go\nerror: could not apply abc123\nhint: more\nhint: and more"}}},
+		last: 400 * minute,
 	},
 	"quiet": {
 		o: Observation{Now: 600 * minute, Slots: 4, Automerge: true, Tasks: []ObservedTask{orchestrator(1, "working:new"),

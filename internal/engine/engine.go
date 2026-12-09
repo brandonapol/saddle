@@ -331,8 +331,10 @@ func (e *Engine) observe(snap store.Snapshot, now int64) core.Observation {
 	}
 	e.logMu.Unlock()
 	for _, r := range snap.Retries {
-		o.Retries = append(o.Retries, core.ObservedRetry{Key: r.Key, Hash: r.InputsHash, NextAt: r.NextAt})
+		o.Retries = append(o.Retries, core.ObservedRetry{Key: r.Key, Hash: r.InputsHash, NextAt: r.NextAt,
+			Attempts: r.Attempts, Since: r.Since, LastError: r.LastError})
 	}
+	o.AlertAfter = e.cfg().Limits.ActionAlertAfter.Milliseconds()
 	o.Automerge = snap.Settings["automerge"].Value != "off"
 	e.mu.Lock()
 	o.Forge = e.read
@@ -427,13 +429,32 @@ func (e *Engine) settle(ctx context.Context, a core.Action, failure error) error
 		if failure == nil {
 			return x.ClearRetry(a.Key())
 		}
-		n := 1
+		n, since := 1, x.Now()
 		if ok && r.InputsHash == a.Hash() {
 			n = r.Attempts + 1
+			if r.Since > 0 {
+				since = r.Since
+			}
 		}
-		if err := x.PutRetry(store.Retry{Key: a.Key(), InputsHash: a.Hash(), Attempts: n,
+		if err := x.PutRetry(store.Retry{Key: a.Key(), InputsHash: a.Hash(), Attempts: n, Since: since,
 			NextAt: x.Now() + core.Backoff(n), LastError: failure.Error()}); err != nil {
 			return err
+		}
+		// A run of failures is on record from its first: success deletes the
+		// retry, and without this its error would be lost (#1052).
+		if n == 1 {
+			if err := x.AddEvent(a.Task, "action_failed", fmt.Sprintf("%s failed: %s", a.Key(), failure)); err != nil {
+				return err
+			}
+		}
+		// Once it has lasted long enough the orchestrator is told, once per
+		// run; the owner is told by notifyOwner, from the same retry row.
+		if after := e.cfg().Limits.ActionAlertAfter.Milliseconds(); after > 0 && x.Now()-since >= after {
+			line := core.ObservedRetry{Key: a.Key(), Attempts: n, Since: since, LastError: failure.Error()}.Line(x.Now())
+			if _, err := x.WakeOrchestrator("failing", fmt.Sprintf("failing:%s:%d", a.Key(), since), "A failing action: "+line+
+				"\nQuote its error to the owner; do not guess, and do not kill the task to free its slot unless the owner says so."); err != nil {
+				return err
+			}
 		}
 		// An action that cannot succeed gives the task's slot back: the task
 		// is blocked, and retry sends it to work again.

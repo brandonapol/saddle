@@ -56,6 +56,9 @@ type (
 		// ActionFailures is how many times in a row a task's action may fail with the same inputs
 		// before the task is blocked: action_failed; 0 = never.
 		ActionFailures int `toml:"action_failures"`
+		// ActionAlertAfter is how long an action may keep failing before the owner is told
+		// and the orchestrator is woken, once per run of failures; 0 = never.
+		ActionAlertAfter time.Duration `toml:"action_alert_after"`
 	}
 	Worktree struct {
 		Setup   string   `toml:"setup"`   // a shell command run once in a fresh worktree
@@ -165,7 +168,7 @@ func Load(stateDir string) (Config, error) {
 func parse(text string) (Config, error) {
 	c := Config{
 		Repo:      Repo{Base: "main"},
-		Limits:    Limits{Workers: 4, Checks: 1, ActionFailures: 5},
+		Limits:    Limits{Workers: 4, Checks: 1, ActionFailures: 5, ActionAlertAfter: 10 * time.Minute},
 		Turn:      Turn{IdleTimeout: 20 * time.Minute, Grace: 10 * time.Second},
 		Merge:     Merge{FixAttempts: 2},
 		Forge:     Forge{CLI: "gh", Interval: 30 * time.Second},
@@ -184,7 +187,7 @@ func parse(text string) (Config, error) {
 	if u := md.Undecoded(); len(u) > 0 {
 		return c, fmt.Errorf("unknown key %s; the nearest known key is %s", u[0], nearest(u[0]))
 	}
-	durations := []toml.Key{{"turn", "idle_timeout"}, {"turn", "grace"}, {"forge", "interval"}, {"infinite", "every"}, {"questions", "escalate_after"}}
+	durations := []toml.Key{{"turn", "idle_timeout"}, {"turn", "grace"}, {"forge", "interval"}, {"infinite", "every"}, {"questions", "escalate_after"}, {"limits", "action_alert_after"}}
 	for name, p := range c.Providers {
 		if !md.IsDefined("providers", name, "window") {
 			p.Window = 5 * time.Hour

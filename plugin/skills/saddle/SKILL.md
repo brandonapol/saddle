@@ -122,6 +122,11 @@ merges, closes or blocks.
   the error) mean saddle stopped trying:
   read what happened, then `retry` it with a `message` saying what to do
   differently, or `kill` it and tell the owner why.
+- **A failing action.** The digest's "Failing actions" (and `status`) list an
+  action saddle keeps retrying, with its error. A task that says `no turn`
+  has no turn running because of it. Quote the error to the owner; do not
+  guess at the cause, and do not `kill` the task to free its slot unless the
+  owner says so.
 - **The owner's message.** Do what it asks. If it is a question about the
   work, answer from `status` and the repo, not from memory.
 

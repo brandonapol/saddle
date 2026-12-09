@@ -107,6 +107,9 @@ type ObservedAttempt struct {
 type ObservedRetry struct {
 	Key, Hash string
 	NextAt    int64
+	Attempts  int    // failures in a row with the same inputs
+	Since     int64  // when that run began; 0 if not known
+	LastError string // the newest failure's error, as it was
 }
 
 // Observation is everything Plan decides from: the database, the running
@@ -119,6 +122,9 @@ type Observation struct {
 	Closed   []ObservedTask // closed tasks that still have a worktree
 	Attempts []ObservedAttempt
 	Retries  []ObservedRetry
+	// AlertAfter is how long an action may fail before the owner is told, in
+	// milliseconds; 0 = never.
+	AlertAfter int64
 	// What the scheduler routes by, and the reset last recorded for every
 	// provider being out.
 	Providers []Provider

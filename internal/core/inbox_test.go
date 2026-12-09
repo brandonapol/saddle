@@ -2,6 +2,7 @@ package core
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 )
 
@@ -93,5 +94,29 @@ func TestAQuestionIsTheOwnersOnceTheOrchestratorHasNotAnsweredInTime(t *testing.
 	o.Notify = false
 	if a, ok := notify(o); ok {
 		t.Errorf("with no way to tell the owner, %+v is planned", a)
+	}
+}
+
+// A run of failures that has lasted the alert time is one notice, keyed by
+// when the run began; a new run is a new notice.
+func TestAFailingActionIsNoticedOncePerRun(t *testing.T) {
+	r := ObservedRetry{Key: "start_turn:t3", Attempts: 4, Since: 100 * minute, LastError: "boom"}
+	o := Observation{Now: 105 * minute, AlertAfter: 10 * minute, Retries: []ObservedRetry{r}}
+	if due, next := Unsent(o); len(due) != 0 || next != 110*minute {
+		t.Errorf("after 5 minutes: due %v, next %d; want none, due at 110m", due, next)
+	}
+	o.Now = 111 * minute
+	due, _ := Unsent(o)
+	if len(due) != 1 || due[0].Key != "failing:start_turn:t3:6000000" || !strings.Contains(due[0].Text, "start_turn:t3, 4 tries") || !strings.Contains(due[0].Text, "boom") {
+		t.Fatalf("after 11 minutes: due %+v", due)
+	}
+	o.Notified = map[string]bool{due[0].Key: true}
+	if due, _ := Unsent(o); len(due) != 0 {
+		t.Errorf("sent already: due %+v", due)
+	}
+	o.Retries[0].Since = 120 * minute
+	o.Now = 135 * minute
+	if due, _ := Unsent(o); len(due) != 1 {
+		t.Errorf("a new run: due %+v; want one", due)
 	}
 }

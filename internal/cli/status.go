@@ -46,13 +46,13 @@ func init() {
 func statusJSON(snap store.Snapshot, b config.Budget) map[string]any {
 	tasks, questions, retries := []any{}, []any{}, []any{}
 	for _, t := range snap.Live {
-		tasks = append(tasks, map[string]any{"task": t.Name(), "state": t.State, "reason": t.Reason, "since": t.Since, "held": t.Held, "pr": t.PR, "title": t.Title})
+		tasks = append(tasks, map[string]any{"task": t.Name(), "state": t.State, "reason": t.Reason, "no_turn": snap.NoTurn(t), "since": t.Since, "held": t.Held, "pr": t.PR, "title": t.Title})
 	}
 	for _, q := range snap.Questions {
 		questions = append(questions, map[string]any{"id": q.ID, "task": fmt.Sprintf("t%d", q.Task), "asked": q.Asked, "body": q.Body, "options": q.Options})
 	}
 	for _, r := range snap.Retries {
-		retries = append(retries, map[string]any{"key": r.Key, "attempts": r.Attempts, "next_at": r.NextAt, "last_error": r.LastError})
+		retries = append(retries, map[string]any{"key": r.Key, "attempts": r.Attempts, "next_at": r.NextAt, "since": r.Since, "last_error": r.LastError})
 	}
 	modes := map[string]string{}
 	for _, m := range modeRows(snap, b) {
@@ -99,7 +99,11 @@ func printStatus(out io.Writer, snap store.Snapshot, b config.Budget) error {
 		if t.PR != 0 {
 			pr = fmt.Sprintf("#%d", t.PR)
 		}
-		fmt.Fprintf(w, "\n%s\t%s\t%s\t%s\t%s\t%s", t.Name(), t.State, t.Reason, span(snap.At-t.Since), pr, t.Title)
+		reason := t.Reason
+		if n := snap.NoTurn(t); n != "" {
+			reason += ", " + n
+		}
+		fmt.Fprintf(w, "\n%s\t%s\t%s\t%s\t%s\t%s", t.Name(), t.State, reason, span(snap.At-t.Since), pr, t.Title)
 	}
 	if len(snap.Live) == store.MaxLive {
 		fmt.Fprintf(w, "\n(the oldest %d live tasks; there may be more)", store.MaxLive)

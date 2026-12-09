@@ -116,6 +116,7 @@ type Retry struct {
 	Attempts   int
 	NextAt     int64
 	LastError  string
+	Since      int64 // when the run of failures with these inputs began; 0 if a version before it wrote the row
 }
 
 type scanner interface{ Scan(...any) error }
@@ -458,17 +459,17 @@ func (t *Tx) PutProvider(p Provider) error {
 // PutRetry records a failed action. A row whose inputs changed starts again
 // from attempt 1.
 func (t *Tx) PutRetry(r Retry) error {
-	_, err := t.tx.Exec(`INSERT INTO retries(key, inputs_hash, attempts, next_at, last_error) VALUES(?,?,?,?,?)
+	_, err := t.tx.Exec(`INSERT INTO retries(key, inputs_hash, attempts, next_at, last_error, since) VALUES(?,?,?,?,?,?)
 		ON CONFLICT(key) DO UPDATE SET inputs_hash=excluded.inputs_hash, attempts=excluded.attempts,
-		next_at=excluded.next_at, last_error=excluded.last_error`,
-		r.Key, r.InputsHash, r.Attempts, r.NextAt, r.LastError)
+		next_at=excluded.next_at, last_error=excluded.last_error, since=excluded.since`,
+		r.Key, r.InputsHash, r.Attempts, r.NextAt, r.LastError, r.Since)
 	return err
 }
 
 // Retry reads one retry row; ok is false when the action has none.
 func (t *Tx) Retry(key string) (r Retry, ok bool, err error) {
-	err = t.tx.QueryRow("SELECT key, inputs_hash, attempts, next_at, last_error FROM retries WHERE key=?", key).
-		Scan(&r.Key, &r.InputsHash, &r.Attempts, &r.NextAt, &r.LastError)
+	err = t.tx.QueryRow("SELECT key, inputs_hash, attempts, next_at, last_error, since FROM retries WHERE key=?", key).
+		Scan(&r.Key, &r.InputsHash, &r.Attempts, &r.NextAt, &r.LastError, &r.Since)
 	if errors.Is(err, sql.ErrNoRows) {
 		return r, false, nil
 	}

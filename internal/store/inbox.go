@@ -94,6 +94,19 @@ func (t *Tx) tell(from Task, kind, key, body string) error {
 	return err
 }
 
+// WakeOrchestrator puts a message from saddle in the orchestrator's inbox,
+// once per key: the row is what wakes it. It reports false when there is no
+// orchestrator or the key was already used.
+func (t *Tx) WakeOrchestrator(kind, key, body string) (bool, error) {
+	var orchestrator int64
+	if err := t.tx.QueryRow(orchestratorQuery).Scan(&orchestrator); errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	} else if err != nil {
+		return false, err
+	}
+	return t.Send(Message{To: orchestrator, Sender: "saddle", Kind: kind, Dedup: key, Body: body})
+}
+
 // route puts a worker's question in the orchestrator's inbox: it goes there
 // first, and is the owner's only after [questions] escalate_after.
 func (t *Tx) route(task, question int64, body string, options []string) error {
