@@ -280,7 +280,7 @@ func (e *Engine) rules(ctx context.Context) (rules.Rules, error) {
 // task's prompt, and again the first turn of a provider that takes over.
 // The rest of the brief is #978's.
 func sendRules(x *store.Tx, t store.Task, rs rules.Rules) error {
-	body := rules.Brief(rs)
+	body := core.WorkerTurns + rules.Brief(rs)
 	if n, _ := strconv.ParseInt(t.Ticket, 10, 64); n > 0 {
 		body += fmt.Sprintf("\nYour task does ticket #%d: the PR body says `Closes #%d`.\n", n, n)
 	}

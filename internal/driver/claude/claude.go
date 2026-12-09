@@ -11,6 +11,7 @@ import (
 	"errors"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/brandonapol/saddle/internal/driver"
@@ -22,6 +23,18 @@ const mcpFile = "claude-mcp.json"
 // mcpServer is the name the agent sees saddle's MCP server under: its tools
 // are mcp__saddle__<tool>.
 const mcpServer = "saddle"
+
+// turnEnv is what a saddle turn needs of the CLI's environment. A turn ends
+// when the agent stops talking and takes everything it left in the
+// background with it, and no notification arrives in a headless turn, so no
+// command may be moved to the background: a long hook or test suite is
+// waited for in the foreground. The timeouts fit those: 30 minutes by
+// default, 60 at most (the CLI's own are 2 and 10).
+var turnEnv = []string{
+	"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1",
+	"BASH_DEFAULT_TIMEOUT_MS=1800000",
+	"BASH_MAX_TIMEOUT_MS=3600000",
+}
 
 // summaryMax caps a tool event's summary of its input.
 const summaryMax = 200
@@ -90,7 +103,7 @@ func (d Driver) Attach(session string) driver.Cmd {
 // can swallow it. The allow and deny lists come last for the same reason:
 // each takes every argument up to the next flag.
 func (d Driver) cmd(t driver.Turn, session string) driver.Cmd {
-	c := driver.Cmd{Stdin: t.Prompt}
+	c := driver.Cmd{Stdin: t.Prompt, Env: slices.Clone(turnEnv)}
 	argv := []string{d.bin(), "-p", "--output-format", "stream-json", "--verbose"}
 	if t.Model != "" {
 		argv = append(argv, "--model", t.Model)

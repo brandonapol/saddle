@@ -28,3 +28,11 @@ set to `rate_limit` and its text to a usage-limit message, the result line's
 `status` is `rejected`. The `rate_limit_event` shape is the one the recorded
 turns print with `status: allowed`. Replace it with a recording when a real
 limit is hit.
+
+`resume_unfinished.jsonl` is a trimmed recording of a resumed turn (claude
+2.1.333) whose session had left a background task: the CLI reports the task
+stopped, prints a `result` line with an empty result, prints a second `init`
+and only then starts the real turn. Kept: the task notification, both
+`init` lines, the empty `result` and one tool call. Its last line, the real
+turn's `result`, is built from `resume.jsonl`'s (the recorded turn was killed
+by the wrapper before it printed one). Paths scrubbed.

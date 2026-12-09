@@ -37,7 +37,7 @@ func (realClock) After(d time.Duration) <-chan time.Time { return time.After(d) 
 type Options struct {
 	StateDir    string        // saddle's state directory: <repo>/.saddle
 	IdleTimeout time.Duration // no output for this long ends the turn as timeout; 0 means 20m
-	Grace       time.Duration // how long a CLI gets to exit once told to or once it said it ended; 0 means 10s
+	Grace       time.Duration // how long a CLI gets to exit once told to; 0 means 10s
 	// MCP is the command of the MCP server the agent is given, without its
 	// env: the wrapper adds SADDLE_ROLE, SADDLE_TASK and SADDLE_STATE. Empty
 	// gives the agent none.
@@ -280,8 +280,6 @@ func (r *run) play(ctx context.Context, msgs []store.Message) driver.Outcome {
 	r.note(r.s.Tx(r.ctx, func(x *store.Tx) error { return x.PutAttempt(r.att) }))
 
 	n := driver.NewNormaliser(d)
-	said := make(chan struct{}) // closed when the CLI says its turn is over
-	var endOnce sync.Once
 	var readers sync.WaitGroup
 	for _, f := range []*os.File{outR, errR} {
 		readers.Go(func() {
@@ -292,9 +290,6 @@ func (r *run) play(ctx context.Context, msgs []store.Message) driver.Outcome {
 				}
 				for _, e := range events {
 					r.record(d, t, e)
-				}
-				if n.Ended() {
-					endOnce.Do(func() { close(said) })
 				}
 			})
 		})
@@ -312,7 +307,7 @@ func (r *run) play(ctx context.Context, msgs []store.Message) driver.Outcome {
 		}
 		signal(sig)
 	}
-	idle, interrupt, ended := r.o.Clock.After(r.o.IdleTimeout), ctx.Done(), (<-chan struct{})(said)
+	idle, interrupt := r.o.Clock.After(r.o.IdleTimeout), ctx.Done()
 	var grace <-chan time.Time
 	for running := true; running; {
 		select {
@@ -326,13 +321,11 @@ func (r *run) play(ctx context.Context, msgs []store.Message) driver.Outcome {
 			}
 			idle = nil
 			stop("timeout", syscall.SIGKILL)
-		case <-ended:
-			ended, grace = nil, r.o.Clock.After(r.o.Grace)
 		case <-interrupt:
 			interrupt, grace = nil, r.o.Clock.After(r.o.Grace)
 			stop("interrupted", syscall.SIGTERM)
 		case <-grace:
-			stop("ended", syscall.SIGKILL)
+			stop("interrupted", syscall.SIGKILL)
 		}
 	}
 	// Nothing the agent left in the background outlives its turn. That also
@@ -355,9 +348,12 @@ func (r *run) play(ctx context.Context, msgs []store.Message) driver.Outcome {
 	case "interrupted":
 		return driver.Outcome{Kind: driver.Interrupted}
 	case "timeout":
+		if tail := n.Tail(); len(tail) > 0 && tail[len(tail)-1].Kind == driver.End {
+			// It said its last turn was over and would not exit: counted as
+			// ended, by what its last result says.
+			return d.Classify(0, tail)
+		}
 		return driver.Outcome{Kind: driver.Timeout, Detail: fmt.Sprintf("no output for %s", r.o.IdleTimeout)}
-	case "ended": // it said it was done and would not exit: counted as ended
-		return d.Classify(0, n.Tail())
 	}
 	exit := -1
 	if ps := cmd.ProcessState; ps != nil {

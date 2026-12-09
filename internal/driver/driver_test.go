@@ -86,7 +86,7 @@ func TestNormaliserHoldsTheStreamRules(t *testing.T) {
 		case "bare error":
 			return []driver.Event{{Kind: driver.Error, Text: "no kind"}}
 		case "end":
-			return []driver.Event{{Kind: driver.End}, {Kind: driver.Text, Text: "after the end"}}
+			return []driver.Event{{Kind: driver.End}}
 		}
 		return []driver.Event{{Kind: driver.Text, Text: string(line)}}
 	}}
@@ -109,11 +109,11 @@ func TestNormaliserHoldsTheStreamRules(t *testing.T) {
 	if got := n.Line([]byte("end")); len(got) != 1 || got[0].Kind != driver.End {
 		t.Errorf("end line = %+v, want the end event alone", got)
 	}
-	if got := n.Line([]byte("more")); got != nil || !n.Ended() {
-		t.Errorf("a line after the end gave %+v (ended %v)", got, n.Ended())
+	if got := n.Line([]byte("more")); len(got) != 1 || got[0].Text != "more" || !n.Ended() {
+		t.Errorf("a line after the end gave %+v (ended %v), want it read", got, n.Ended())
 	}
-	if tail := n.Tail(); len(tail) != 3 || tail[2].Kind != driver.End {
-		t.Errorf("Tail() = %+v, want kept, the error and the end", tail)
+	if tail := n.Tail(); len(tail) != 4 || tail[2].Kind != driver.End || tail[3].Text != "more" {
+		t.Errorf("Tail() = %+v, want kept, the error, the end and more", tail)
 	}
 }
 
@@ -184,9 +184,6 @@ func FuzzNormaliser(f *testing.F) {
 		err := n.Run(bytes.NewReader(stream), func(raw []byte, events []driver.Event) {
 			sawTerminal = sawTerminal || terminal(raw)
 			for _, e := range events {
-				if ended {
-					t.Fatalf("an event after the end: %+v", e)
-				}
 				if e.Kind == driver.End {
 					if !sawTerminal {
 						t.Fatalf("an end event with no terminal line; last line %q", raw)

@@ -343,12 +343,13 @@ func TestCrash(t *testing.T) {
 	}
 }
 
-func TestACLIThatEndedButWillNotExitIsKilledAndCountedAsEnded(t *testing.T) {
+func TestACLIThatEndedButWillNotExitIsKilledByTheIdleTimeoutAndCountedAsEnded(t *testing.T) {
 	w := newWorld(t, "fake", fake.Script{says("done"), fake.Emit(driver.Event{Kind: driver.End}), fake.Hang()})
 	c, done := newClock(), make(chan error, 1)
 	go func() { done <- w.run(context.Background(), c) }()
-	c.waitArmed(t, 10*time.Second) // the grace period starts when the CLI says end
-	c.advance(10 * time.Second)
+	c.waitArmed(t, 20*time.Minute)
+	w.logged(`"kind":"end"`)
+	c.advance(20 * time.Minute)
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
@@ -356,6 +357,30 @@ func TestACLIThatEndedButWillNotExitIsKilledAndCountedAsEnded(t *testing.T) {
 	if lines, _ := w.lines(); !gone(lines[0].Start.CLI) {
 		t.Error("the CLI that would not exit is still running")
 	}
+}
+
+// A resumed claude session prints an empty result before the real turn, so a
+// result is not the end of the CLI: it is left to exit, and the turn is what
+// its last result says.
+func TestACLIThatSaysResultAndKeepsWorkingPastTheGraceIsNotKilled(t *testing.T) {
+	w := newWorld(t, "fake", fake.Script{says("first"), fake.Emit(driver.Event{Kind: driver.End}), fake.Sleep(time.Hour),
+		says("the real turn"), fake.Emit(driver.Event{Kind: driver.End})})
+	c, done := newClock(), make(chan error, 1)
+	go func() { done <- w.run(context.Background(), c) }()
+	c.waitArmed(t, 20*time.Minute)
+	w.logged("first")
+	c.advance(30 * time.Second) // three grace periods
+	if att, _ := w.read(); att.Ended != 0 {
+		t.Fatalf("the turn ended as %s (%s) 30s after the first result", att.Outcome, att.Detail)
+	}
+	if err := os.WriteFile(cliClock, []byte("3600000"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	w.logged("the real turn")
+	w.wantEnd(driver.OK, "", core.Working, "unfinished")
 }
 
 // background is the pid the fake CLI's Background step printed.
