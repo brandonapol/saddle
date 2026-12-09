@@ -347,3 +347,21 @@ func TestMarkdownListsEveryStateAndRule(t *testing.T) {
 		}
 	}
 }
+
+// finish(no_change) on a task with a PR leaves the PR with its task: the
+// task goes back to pr_open and the forge's next read ends it.
+func TestFinishNoChangeKeepsATaskThatHasAPR(t *testing.T) {
+	for _, c := range []struct {
+		pr     int64
+		state  State
+		reason string
+	}{{0, Closed, "no_change"}, {4558, PROpen, "checks"}} {
+		got, effects, err := Transition(Task{State: Working, Reason: "message", PR: c.pr}, Event{Kind: Finished, Arg: "no_change"})
+		if err != nil || got.State != c.state || got.Reason != c.reason || got.PR != c.pr {
+			t.Errorf("pr %d: got %s: %s pr %d, %v; want %s: %s", c.pr, got.State, got.Reason, got.PR, err, c.state, c.reason)
+		}
+		if c.pr != 0 && slices.Contains(effects, RemoveWorktree) {
+			t.Errorf("pr %d: the worktree is removed with effects %v", c.pr, effects)
+		}
+	}
+}

@@ -94,6 +94,7 @@ type Rule struct {
 	On         Kind
 	Arg        string // "" matches any; "a|b" matches a or b
 	Unheld     bool   // the rule does not apply to a held task
+	PR         int    // +1 applies only to a task with a PR, -1 only to one without
 	To         State  // "" leaves state and reason as they are
 	Reason     string // ArgReason takes the event's Arg
 	Fix        int    // +1 counts a fix, -1 resets the count
@@ -143,7 +144,9 @@ var Table = []Rule{
 	{From: Working, FromReason: turn, On: TurnEnded, Arg: "auth", To: Blocked, Reason: "turn_failed", Effects: []Effect{NotifyOwner}},
 	{From: Working, FromReason: turn, On: TurnEnded, Arg: "interrupted", To: Working, Reason: "message", Effects: []Effect{StartTurn}},
 	{From: Working, FromReason: turn, On: Finished, Arg: "done", To: Working, Reason: "publishing", Effects: []Effect{Publish}},
-	{From: Working, FromReason: turn, On: Finished, Arg: "no_change", To: Closed, Reason: "no_change", Effects: []Effect{RemoveWorktree, WakeOrchestrator}},
+	// A task with a PR has nothing more to push: the PR stands, and the next forge read says what it is.
+	{From: Working, FromReason: turn, On: Finished, Arg: "no_change", PR: +1, To: PROpen, Reason: "checks"},
+	{From: Working, FromReason: turn, On: Finished, Arg: "no_change", PR: -1, To: Closed, Reason: "no_change", Effects: []Effect{RemoveWorktree, WakeOrchestrator}},
 	{From: Working, FromReason: turn, On: Finished, Arg: "blocked", To: Blocked, Reason: "question", Effects: []Effect{WakeOrchestrator}},
 	{From: Working, FromReason: turn, On: Asked, To: Blocked, Reason: "question", Effects: []Effect{WakeOrchestrator}},
 
@@ -217,6 +220,9 @@ func (r Rule) matches(t Task, e Event) bool {
 			return false
 		}
 	} else if r.FromReason != "" && r.FromReason != t.Reason {
+		return false
+	}
+	if r.PR > 0 && t.PR == 0 || r.PR < 0 && t.PR != 0 {
 		return false
 	}
 	return r.Arg == "" || slices.Contains(strings.Split(r.Arg, "|"), e.Arg)
@@ -334,6 +340,7 @@ func Markdown() string {
 		if r.Unheld {
 			also = append(also, "unless held")
 		}
+		also = append(also, map[int]string{-1: "no PR", 1: "has a PR"}[r.PR])
 		also = append(also, map[int]string{-1: "fixes reset", 1: "counts a fix"}[r.Fix], map[int]string{-1: "held off", 1: "held on"}[r.Hold])
 		for _, e := range r.Effects {
 			also = append(also, string(e))

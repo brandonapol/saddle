@@ -28,7 +28,7 @@ type tool struct {
 }
 
 var tools = []tool{
-	{"finish", worker, "status! summary pr_title pr_body question options", "End your work on this task, after committing it. status is done (saddle checks the branch, pushes it and opens the PR with pr_title and pr_body, both required), no_change (nothing needed changing: say why in summary) or blocked (you cannot go on without the answer to question, with options to choose from if there are obvious ones). Then end your turn.", finish},
+	{"finish", worker, "status! summary pr_title pr_body question options", "End your work on this task, after committing it. status is done (saddle checks the branch, pushes it and opens the PR with pr_title and pr_body, both required), no_change (nothing needed changing: say why in summary; on a task with a PR it means nothing more to push, the PR stands) or blocked (you cannot go on without the answer to question, with options to choose from if there are obvious ones). Then end your turn.", finish},
 	{"ask", worker, "question! options", "Ask the orchestrator something you cannot decide yourself; options are answers to choose from. Then end your turn: the answer arrives as your next prompt.", ask},
 	{"status", "", "", "Worker: your task, the tasks it is after, and whether base moved under it. Orchestrator: every live task with its state and reason, open questions and modes. Call it before deciding anything.", status},
 	{"tickets", orch, "", "List the approved open tickets and the task each has, if any. Call it before spawn.", tickets},
