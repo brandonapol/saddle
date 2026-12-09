@@ -69,13 +69,18 @@ func TestThisRepo(t *testing.T) {
 	if r.Attribution != AttributionNone || !strings.HasPrefix(r.AttributionSource, "AGENTS.md:") {
 		t.Fatalf("attribution = %q from %q, want none from AGENTS.md", r.Attribution, r.AttributionSource)
 	}
-	if r.Commit.Pattern != "" || r.Title.Pattern != "" {
-		t.Errorf("this repo declares no commit convention, got %+v and %+v", r.Commit, r.Title)
+	if want := (Convention{conventional, ".commitlintrc.json"}); r.Commit != want || r.Title != want {
+		t.Errorf("this repo's commits and titles are conventional, by .commitlintrc.json: got %+v and %+v", r.Commit, r.Title)
 	}
 	good := "## Summary\n\nReads the repo's rules. Covered by TestThisRepo.\n\nCloses #967\n\n## Checklist\n\n- [x] New term? None.\n"
-	pr := PR{Title: "v2: repo rules (#967)", Body: good, Commits: []string{"v2: repo rules (#967)\n\nPlain."}, Ticket: 967}
+	pr := PR{Title: "feat(rules): repo rules (#967)", Body: good, Commits: []string{"feat(rules): repo rules (#967)\n\nPlain."}, Ticket: 967}
 	if vs := Validate(r, pr); len(vs) != 0 {
 		t.Errorf("a PR that follows the rules has violations: %v", vs)
+	}
+	plain := pr
+	plain.Title, plain.Commits = "Repo rules (#967)", []string{"Repo rules (#967)"}
+	if vs := Validate(r, plain); len(vs) != 2 {
+		t.Errorf("a title and a commit that are not conventional: got %v, want one violation each", vs)
 	}
 	pr.Body = good + "\n" + footer + "\n"
 	vs := Validate(r, pr)

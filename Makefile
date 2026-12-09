@@ -81,10 +81,11 @@ test: ## Race tests: every package, the short soak and the guards (PKGS=./intern
 	$(GO) test -race -timeout $(TEST_TIMEOUT) $(or $(PKGS),./...)
 
 .PHONY: test/scripts
-test/scripts: ## Test the shell scripts (upgrade, install PATH, changelog)
+test/scripts: ## Test the shell scripts (upgrade, install PATH, changelog, conventional commits)
 	bash scripts/upgrade_test.sh
 	bash scripts/install-path_test.sh
 	bash scripts/changelog_test.sh
+	bash scripts/conventional_test.sh
 
 .PHONY: test/plugin
 test/plugin: ## Validate the Claude Code plugin and the marketplace file (needs the claude CLI; no sign-in)
