@@ -28,6 +28,13 @@ var Dos = []Do{DoStartTurn, DoCloseDeadAttempt, DoCreateWorktree, DoPublish, DoS
 	DoDeliver, DoInterrupt, DoNotifyOwner, DoObservePR, DoRequestMerge, DoCancelMerge, DoUpdateBranch,
 	DoRetryFix, DoUnlabel, DoCleanUp, DoAutopilot, DoWakeOrchestrator, DoFireLoop, DoTriage}
 
+// GivesUp reports whether a task whose action keeps failing is blocked
+// rather than retried for ever. The actions that wait on the forge or the
+// network are not in it: an outage ends, and would block every task.
+func GivesUp(d Do) bool {
+	return d == DoStartTurn || d == DoCreateWorktree || d == DoPublish
+}
+
 // Action is one thing the engine must do. It is data: Plan returns the same
 // action for as long as the stored state still calls for it, so applying
 // one twice, or after a restart, must be harmless.

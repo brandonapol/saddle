@@ -53,6 +53,9 @@ type (
 	Limits struct {
 		Workers int `toml:"workers"` // tasks working at once
 		Checks  int `toml:"checks"`  // checks running at once across the machine
+		// ActionFailures is how many times in a row a task's action may fail with the same inputs
+		// before the task is blocked: action_failed; 0 = never.
+		ActionFailures int `toml:"action_failures"`
 	}
 	Worktree struct {
 		Setup   string   `toml:"setup"`   // a shell command run once in a fresh worktree
@@ -162,7 +165,7 @@ func Load(stateDir string) (Config, error) {
 func parse(text string) (Config, error) {
 	c := Config{
 		Repo:      Repo{Base: "main"},
-		Limits:    Limits{Workers: 4, Checks: 1},
+		Limits:    Limits{Workers: 4, Checks: 1, ActionFailures: 5},
 		Turn:      Turn{IdleTimeout: 20 * time.Minute, Grace: 10 * time.Second},
 		Merge:     Merge{FixAttempts: 2},
 		Forge:     Forge{CLI: "gh", Interval: 30 * time.Second},

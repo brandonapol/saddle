@@ -25,7 +25,8 @@ const quotaReset = 90 * time.Second
 // uncommitted work), norules (a PR body that breaks the repo's rules),
 // breaks (a commit that fails [repo] check), background (leaves a process).
 // CI: red (once), flaky (a flaky check fails once), redx3 (red past the fix
-// cap). The PR, by hand: handmerge, handclose, handpush. Scheduling:
+// cap). The PR, by hand: handmerge, handclose, handpush, handrewrite (someone amends the
+// commit and force-pushes the branch). Scheduling:
 // conflict (it and the next ticket write one file neither declares),
 // overlap (the same Touches as the ticket before), after (After the ticket
 // before), kill (the owner kills it while it works, and autopilot makes its
@@ -33,7 +34,7 @@ const quotaReset = 90 * time.Second
 // retries it: the PR is closed and opened again).
 var deck = []string{"none", "crash", "red", "overlap", "hang", "handmerge", "none", "quota", "conflict",
 	"unfinished", "flaky", "after", "auth", "handpush", "none", "wrapkill", "ask", "redx3", "dirty", "handclose",
-	"norules", "twobad", "breaks", "nochange", "none", "background", "kill", "killpr"}
+	"norules", "twobad", "breaks", "nochange", "none", "background", "kill", "killpr", "handrewrite"}
 
 // skipped are the faults left out of every run, each with the bug that
 // keeps it out. An entry goes when its bug is fixed.
@@ -48,7 +49,7 @@ type ticket struct {
 	Shared  int64    `json:"shared,omitempty"` // it also writes shared/<n>.txt, which no ticket declares
 	Turns   []string `json:"turns,omitempty"`  // its turns in order, over every task it has; past the end they are good
 	CI      []string `json:"ci,omitempty"`     // the verdicts of its PR's CI runs in order; past the end they pass
-	Hand    string   `json:"hand,omitempty"`   // what someone does to its PR the first time it is open: merge, close, push
+	Hand    string   `json:"hand,omitempty"`   // what someone does to its PR the first time it is open: merge, close, push, rewrite
 }
 
 func (tk ticket) kind(turn int) string {
@@ -116,7 +117,7 @@ func generate(seed int64, tickets int) scenario {
 			tk.CI = []string{"flaky"}
 		case "redx3":
 			tk.CI = []string{"fail", "fail", "fail"}
-		case "handmerge", "handclose", "handpush":
+		case "handmerge", "handclose", "handpush", "handrewrite":
 			tk.Hand = tk.Fault[len("hand"):]
 		case "conflict":
 			tk.Shared = tk.N

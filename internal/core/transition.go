@@ -25,6 +25,9 @@ const (
 	Retry         Kind = "retry"
 	Hold          Kind = "hold"
 	Release       Kind = "release"
+	// ActionFailed: an action for the task failed again and again with the
+	// same inputs, and saddle gives the slot back. The event row names it.
+	ActionFailed Kind = "action_failed"
 )
 
 // Args lists the values Arg may take for each kind that takes one. Waiting
@@ -40,7 +43,7 @@ var Args = map[Kind][]string{
 
 // Kinds is every kind, in the order the table prints them.
 var Kinds = []Kind{SlotGranted, Waiting, TurnEnded, Finished, Asked, Answered, Message,
-	Published, PublishFailed, PRObserved, Kill, Retry, Hold, Release}
+	Published, PublishFailed, PRObserved, Kill, Retry, Hold, Release, ActionFailed}
 
 // Commands are the events the owner or the orchestrator causes directly.
 // Every state that isn't terminal must have one that leaves it.
@@ -115,6 +118,7 @@ var Table = []Rule{
 	{From: Ready, On: SlotGranted, Unheld: true, To: Working, Reason: "new", Effects: []Effect{StartTurn}},
 	{From: Ready, On: Waiting, To: Ready, Reason: ArgReason},
 	{From: Ready, On: Message},
+	{From: Ready, On: ActionFailed, To: Blocked, Reason: "action_failed", Effects: []Effect{NotifyOwner, WakeOrchestrator}},
 	{From: Ready, On: Hold, Hold: +1},
 	{From: Ready, On: Release, To: Ready, Reason: "slot", Hold: -1},
 	{From: Ready, On: Kill, To: Closed, Reason: "killed", Effects: []Effect{RemoveWorktree, ClosePR}},
@@ -127,6 +131,8 @@ var Table = []Rule{
 	{From: Working, FromReason: "publishing", On: PublishFailed, Arg: "no_change", To: Closed, Reason: "no_change", Effects: []Effect{RemoveWorktree, WakeOrchestrator}},
 	{From: Working, FromReason: "publishing", On: PublishFailed, Arg: "check|conflict|rules", To: Working, Reason: ArgReason, Fix: +1, Effects: []Effect{StartTurn}},
 	{From: Working, FromReason: "publishing", On: TurnEnded},
+
+	{From: Working, On: ActionFailed, To: Blocked, Reason: "action_failed", Effects: []Effect{NotifyOwner, WakeOrchestrator}},
 
 	// working, with a turn
 	{From: Working, FromReason: turn, Role: Orchestrator, On: TurnEnded, Arg: "ok", To: Ready, Reason: "wake"},
@@ -167,6 +173,7 @@ var Table = []Rule{
 	{From: PROpen, On: PRObserved, Arg: "conflicting", To: Working, Reason: "conflict", Fix: +1, Effects: []Effect{StartTurn}},
 	{From: PROpen, On: PRObserved, Arg: "checks", To: PROpen, Reason: "checks"},
 	{From: PROpen, On: PRObserved, Arg: "review|queue", To: PROpen, Reason: ArgReason, Fix: -1},
+	{From: PROpen, On: ActionFailed, To: Blocked, Reason: "action_failed", Effects: []Effect{NotifyOwner, WakeOrchestrator}},
 	{From: PROpen, On: Message, To: Working, Reason: "message", Effects: []Effect{StartTurn}},
 	{From: PROpen, On: Hold, Hold: +1},
 	{From: PROpen, On: Release, To: PROpen, Reason: "checks", Hold: -1},

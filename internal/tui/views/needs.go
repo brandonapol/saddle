@@ -78,6 +78,8 @@ func (v *Screen) needs(s *tui.State, width, height int) []string {
 				}
 			}
 			keys = []string{key("o", "open the PR in the browser") + key("enter", "attach to "+t.Name())}
+		case t.Reason == "action_failed":
+			head, body = "▲ ACTION FAILED", dim("An action for this task failed again and again: its events say which and why. Retry it once that is fixed.")
 		case t.Reason == "turn_failed":
 			head, body = "▲ TURN FAILED", dim("Its turn failed and saddle could not go on by itself: its log says why.")
 		}
