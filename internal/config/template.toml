@@ -17,6 +17,7 @@ base = "main"                          # the base branch
 workers = 4                            # tasks working at once
 checks = 1                             # checks running at once across the machine
 action_failures = 5                    # an action for a task that fails this often in a row blocks it (action_failed); 0 = never
+action_alert_after = "10m"             # an action that keeps failing this long tells the owner and wakes the orchestrator, once; 0 = never
 
 [worktree]
 #setup = "npm ci"                      # a shell command run once in a fresh worktree

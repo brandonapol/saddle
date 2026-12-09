@@ -118,6 +118,7 @@ func (h *harness) check() error {
 		task, kind, arg := num(e[1]), core.Kind(e[2]), e[3]
 		switch {
 		case task == 0:
+		case kind == core.ActionFailed && arg != "": // the record of a failing action (#1052), not the transition, which takes no argument
 		case kind == "created":
 			h.replay[task] = core.New(byID[task].role)
 		case slices.Contains(core.Kinds, kind):

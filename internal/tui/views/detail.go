@@ -22,6 +22,10 @@ func (v *Screen) detail(s *tui.State, width, height int) []string {
 	out := []string{render.Fit(" "+th.Paint(tui.Text, t.Name()+" · "+t.Title, tui.Bold)+"  "+
 		th.Paint(tone, strings.ToLower(groups[groupOf(t.State)].word)+": "+strings.TrimPrefix(phrase, "▲ ")), width)}
 
+	if n := s.Snap.NoTurn(t); n != "" {
+		out = append(out, render.Fit(" "+th.Paint(tui.Needs, n), width))
+	}
+
 	// The PR's checks, the failing ones first: ✕ lint … build ✓ test.
 	var marks []string
 	for _, k := range []struct {

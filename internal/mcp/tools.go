@@ -223,12 +223,19 @@ func status(x *store.Tx, q *call) (r Result, err error) {
 	}
 	for _, t := range q.snap.Live {
 		if t.Role != orch {
-			r.Rows = append(r.Rows, "task "+line(t))
+			l := "task " + line(t)
+			if n := q.snap.NoTurn(t); n != "" {
+				l += " " + n
+			}
+			r.Rows = append(r.Rows, l)
 		}
 	}
 	r.Summary = fmt.Sprintf("%d live tasks, %d open questions", len(r.Rows), len(q.snap.Questions))
 	for _, o := range q.snap.Questions {
 		r.Rows = append(r.Rows, fmt.Sprintf("question %d from t%d: %s %v", o.ID, o.Task, o.Body, o.Options))
+	}
+	for _, f := range q.snap.ObservedRetries() {
+		r.Rows = append(r.Rows, "failing action "+f.Line(q.snap.At))
 	}
 	if v := q.snap.Settings[store.ConfigError].Value; v != "" {
 		r.Rows = append(r.Rows, "config.toml did not load, so the last good one is in use: "+v)

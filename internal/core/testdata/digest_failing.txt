@@ -1,0 +1,12 @@
+## Saddle digest
+This is saddle's state now, read from its database. Trust it over what you remember: you may be a new session taking over, and a message below may be one an earlier turn was cut short on, so check here before you act on it twice.
+Modes: automerge off, autopilot off, infinite off, pause off.
+Slots: 2 of 4 working.
+Live tasks, 2:
+- t63 working: conflict for 2h, PR #4562, no turn: start_turn failing 36 times: Rebase onto base
+- t64 working: new for 10m: Has a turn
+Failing actions, 1 (saddle retries them with backoff; quote the error to the owner, do not guess):
+- start_turn:t63, 36 tries, failing for 3h: git rebase origin/main: exit 1 / CONFLICT (content): Merge conflict in a.go / error: could not apply abc123
+Changed since your last turn started, 3h ago:
+- t63 working: conflict, 2h ago: Rebase onto base
+- t64 working: new, 10m ago: Has a turn

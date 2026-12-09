@@ -48,8 +48,9 @@ type Notice struct {
 }
 
 // Notices is what the owner is to be told of, as stored state has it now:
-// the open questions, each from when it is theirs, and the tasks that are
-// blocked on something other than a question.
+// the open questions, each from when it is theirs, the tasks that are
+// blocked on something other than a question, and each run of failures of
+// an action that has lasted [limits] action_alert_after.
 func Notices(o Observation) (out []Notice) {
 	if o.Forge.BaseRed { // said once each time base goes red: the key goes when base is green
 		out = append(out, Notice{Key: "base_red", Text: "Base's checks are red: saddle asks for no merge and no update until they are green."})
@@ -63,6 +64,12 @@ func Notices(o Observation) (out []Notice) {
 		if t.State == Blocked && t.Reason != "question" {
 			out = append(out, Notice{Key: fmt.Sprintf("blocked:t%d:%d", t.ID, t.Since), At: t.Since,
 				Text: fmt.Sprintf("t%d %q is blocked: %s", t.ID, t.Title, t.Reason)})
+		}
+	}
+	for _, r := range o.Retries { // once per run of failures: a new run has a new Since
+		if o.AlertAfter > 0 && r.Since > 0 {
+			out = append(out, Notice{Key: fmt.Sprintf("failing:%s:%d", r.Key, r.Since), At: r.Since + o.AlertAfter,
+				Text: "Failing action: " + r.Line(max(o.Now, r.Since+o.AlertAfter))})
 		}
 	}
 	for _, q := range o.Questions {

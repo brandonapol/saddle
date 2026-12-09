@@ -163,12 +163,12 @@ func (s *Store) Snapshot(ctx context.Context, since int64) (Snapshot, error) {
 	if err := closeRows(rows); err != nil {
 		return snap, err
 	}
-	if rows, err = tx.QueryContext(ctx, "SELECT key, inputs_hash, attempts, next_at, last_error FROM retries ORDER BY key LIMIT ?", MaxOpen); err != nil {
+	if rows, err = tx.QueryContext(ctx, "SELECT key, inputs_hash, attempts, next_at, last_error, since FROM retries ORDER BY key LIMIT ?", MaxOpen); err != nil {
 		return snap, err
 	}
 	for rows.Next() {
 		var r Retry
-		if err := rows.Scan(&r.Key, &r.InputsHash, &r.Attempts, &r.NextAt, &r.LastError); err != nil {
+		if err := rows.Scan(&r.Key, &r.InputsHash, &r.Attempts, &r.NextAt, &r.LastError, &r.Since); err != nil {
 			rows.Close()
 			return snap, err
 		}
@@ -234,4 +234,28 @@ func closeRows(rows *sql.Rows) error {
 		return err
 	}
 	return rows.Close()
+}
+
+// ObservedRetries is the failing actions as core reads them.
+func (s Snapshot) ObservedRetries() (out []core.ObservedRetry) {
+	for _, r := range s.Retries {
+		out = append(out, core.ObservedRetry{Key: r.Key, Hash: r.InputsHash, NextAt: r.NextAt, Attempts: r.Attempts, Since: r.Since, LastError: r.LastError})
+	}
+	return out
+}
+
+// NoTurn says when a live task is working with no turn running, and what
+// fails for it: see core.NoTurn. A turn is an attempt with no outcome yet
+// or a human attached. A snapshot cannot tell a wrapper that died from one
+// that runs, so this says nothing for a task between its slot and its
+// attempt unless an action is failing for it: that is the case it is for.
+func (s Snapshot) NoTurn(t Task) string {
+	has := s.Attached(t.ID)
+	for _, a := range s.Running {
+		has = has || a.Task == t.ID
+	}
+	if n := core.NoTurn(t.ID, core.State(t.State), t.Reason, has, s.ObservedRetries()); n != "no turn" {
+		return n
+	}
+	return ""
 }

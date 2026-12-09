@@ -143,7 +143,13 @@ its that are gone are listed at the end.
 - **retry**: a failed action waiting to run again with backoff. Also the
   command that sends a blocked or closed task back to work: a closed task
   gets its worktree again from its branch on origin, and its PR is
-  reopened when it publishes.
+  reopened when it publishes. A run of failures with the same inputs
+  writes one `action_failed` event on its first failure (the key and the
+  error), so the error outlives the retry row; and when it has lasted
+  `[limits] action_alert_after` the owner is told once and the
+  orchestrator is woken once. The digest and `status` list the failing
+  actions, and a task that is working with no turn running says so
+  (`no turn: start_turn failing 36 times`).
 - **clean up**: what the engine does for a task that ended: stop its turn,
   and for a closed one remove the worktree and local branch and close a
   killed task's PR.

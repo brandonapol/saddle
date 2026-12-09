@@ -757,3 +757,19 @@ func TestTheFakeDriverCallsFinishAndTheTaskMovesOn(t *testing.T) {
 		return err
 	})
 }
+
+// The orchestrator's status lists failing actions, with their errors, and
+// says which working task has no turn because of one.
+func TestStatusListsFailingActions(t *testing.T) {
+	w := newWorld(t)
+	worker := w.task(store.Task{Title: "Rebase it"}, core.Event{Kind: core.SlotGranted})
+	w.tx(func(x *store.Tx) error {
+		return x.PutRetry(store.Retry{Key: fmt.Sprintf("start_turn:t%d", worker.Task), InputsHash: "h", Attempts: 36, NextAt: 1, Since: 1, LastError: "git rebase: conflict in a.go\nsecond line"})
+	})
+	rows := strings.Join(w.do(w.orch, "status", nil).Rows, "\n")
+	for _, want := range []string{"failing action start_turn:t", "36 tries", "git rebase: conflict in a.go / second line", "no turn: start_turn failing 36 times"} {
+		if !strings.Contains(rows, want) {
+			t.Errorf("status lacks %q:\n%s", want, rows)
+		}
+	}
+}

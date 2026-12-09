@@ -2,7 +2,11 @@ package store
 
 // migrations are applied in order; PRAGMA user_version records how many have
 // run. They are forward-only: never edit one that has shipped, add another.
-var migrations = []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9}
+var migrations = []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10}
+
+// schemaV10 gives a retry the time its run of failures began: how long an
+// action has been failing, and the key that tells the owner once per run.
+const schemaV10 = `ALTER TABLE retries ADD COLUMN since INTEGER NOT NULL DEFAULT 0`
 
 // schemaV9 indexes the closed tasks that still have a worktree: the ones
 // the engine has yet to clean up.

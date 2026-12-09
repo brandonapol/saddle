@@ -257,6 +257,12 @@ func (v *Screen) boardRow(s *tui.State, r row, width int, sel bool) string {
 		on, name = tui.On, g.tone
 	}
 	phrase, tone := Phrase(t, v.d.prs[t.ID], width < 84)
+	if n := s.Snap.NoTurn(t); n != "" {
+		phrase, tone = strings.TrimPrefix(n, "no turn: "), tui.Needs
+		if n == "no turn" {
+			phrase, tone = n, tui.Dim
+		}
+	}
 	id, since := th.Paint(name, render.Fit(" "+pad+t.Name(), 6+len(pad)), on), age(s.Now-t.Since)
 	switch {
 	case width < 50:

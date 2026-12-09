@@ -26,7 +26,7 @@ func defaults() Config {
 	claude.Args = []string{"--strict-mcp-config"}
 	return Config{
 		Repo:      Repo{Base: "main"},
-		Limits:    Limits{Workers: 4, Checks: 1, ActionFailures: 5},
+		Limits:    Limits{Workers: 4, Checks: 1, ActionFailures: 5, ActionAlertAfter: 10 * time.Minute},
 		Turn:      Turn{IdleTimeout: 20 * time.Minute, Grace: 10 * time.Second},
 		Merge:     Merge{FixAttempts: 2},
 		Forge:     Forge{CLI: "gh", Interval: 30 * time.Second},
@@ -167,7 +167,7 @@ in = 1.5
 	}
 	want := defaults()
 	want.Repo = Repo{Base: "trunk", Attribution: "allowed"}
-	want.Limits = Limits{Workers: 9, Checks: 3, ActionFailures: 5}
+	want.Limits = Limits{Workers: 9, Checks: 3, ActionFailures: 5, ActionAlertAfter: 10 * time.Minute}
 	want.Turn = Turn{IdleTimeout: 90 * time.Minute, Grace: 2 * time.Second}
 	want.Merge = Merge{Method: "rebase"}
 	want.CI.Required = Required{Forge: true}
