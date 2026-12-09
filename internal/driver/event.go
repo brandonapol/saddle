@@ -52,7 +52,8 @@ const TailSize = 16
 
 // Normaliser turns a CLI's raw output into events, a line at a time, and
 // holds what every driver's stream must obey whatever its Parse does: only
-// the six kinds, at most one end, nothing after it, and no panic. It is safe
+// the six kinds, and no panic. A stream may carry more than one end (a resumed
+// claude session prints an empty result first); the last decides. It is safe
 // for concurrent use, so stdout and stderr can feed one.
 type Normaliser struct {
 	parse func([]byte) []Event
@@ -72,7 +73,7 @@ func (n *Normaliser) Line(raw []byte) []Event {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	raw = bytes.TrimRight(raw, "\r\n")
-	if n.ended || len(bytes.TrimSpace(raw)) == 0 {
+	if len(bytes.TrimSpace(raw)) == 0 {
 		return nil
 	}
 	var out []Event
@@ -89,7 +90,6 @@ func (n *Normaliser) Line(raw []byte) []Event {
 		out = append(out, e)
 		if e.Kind == End {
 			n.ended = true
-			break
 		}
 	}
 	n.tail = append(n.tail, out...)
@@ -127,8 +127,9 @@ func (n *Normaliser) Run(r io.Reader, fn func(raw []byte, events []Event)) error
 	}
 }
 
-// Ended reports whether the CLI said its turn is over. A CLI that has ended
-// and won't exit is the wrapper's to kill.
+// Ended reports whether the CLI has said a turn is over. It is not the last
+// word: a resumed claude session prints an empty result before its real turn,
+// so the stream goes on being read, and the turn is what its last end says.
 func (n *Normaliser) Ended() bool {
 	n.mu.Lock()
 	defer n.mu.Unlock()

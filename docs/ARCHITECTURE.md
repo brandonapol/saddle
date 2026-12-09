@@ -245,7 +245,8 @@ A `Turn` names two directories: the worktree the CLI runs in, and the
 attempt's own directory, where the files a `Cmd` asks for (an MCP config, for
 example) are written, so nothing saddle generates lands in the worktree. A
 stream normaliser wraps `Parse` and holds what every driver's stream obeys:
-only those six events, one `end` at most and nothing after it.
+only those six events. A stream may carry several `end` events (a resumed
+claude session prints an empty result first), and the last one decides.
 
 | | claude | codex | grok |
 |---|---|---|---|

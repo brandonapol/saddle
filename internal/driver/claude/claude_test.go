@@ -70,7 +70,7 @@ func TestCommands(t *testing.T) {
 	if !slices.Equal(start.Argv, want) {
 		t.Errorf("Start argv:\n got %q\nwant %q", start.Argv, want)
 	}
-	if start.Stdin != turn.Prompt || len(start.Env) != 0 {
+	if start.Stdin != turn.Prompt || len(start.Env) != len(turnEnv) {
 		t.Errorf("Start: stdin %q, env %q", start.Stdin, start.Env)
 	}
 	const config = `{"mcpServers":{"saddle":{"command":"/bin/saddle","args":["mcp"],"env":{"SADDLE_TASK":"7"}}}}`
@@ -289,6 +289,21 @@ func TestCanary(t *testing.T) {
 	if got.Kind != driver.OK || resumed != session {
 		t.Fatalf("the resumed turn: outcome %+v, session %q (want %q), events %+v", got, resumed, session, all)
 	}
+
+	// A command that outlives the CLI's usual two minutes is waited for in
+	// the foreground: the turn's last words come after it finished.
+	long := driver.Turn{Prompt: "Run `sleep 150; echo marker-$((6*7))` with the Bash tool, wait for it, then reply with its output.",
+		Cwd: cwd, Dir: t.TempDir(), Model: "haiku", Allow: []string{"Bash"}, Args: []string{"--permission-mode", "acceptEdits"}}
+	got, _, all = run(d.Start(long), cwd)
+	var last string
+	for _, e := range all {
+		if e.Kind == driver.Text {
+			last = e.Text
+		}
+	}
+	if got.Kind != driver.OK || !strings.Contains(last, "marker-42") {
+		t.Fatalf("the long command's turn: outcome %+v, last words %q; want the output of the command", got, last)
+	}
 }
 
 // A worker's turn and the orchestrator's, as Permit and the config's default
@@ -330,5 +345,52 @@ func TestAttachIsTheInteractiveCLIOnTheSession(t *testing.T) {
 	got := Driver{}.Attach("abc")
 	if want := []string{"claude", "--resume", "abc"}; !slices.Equal(got.Argv, want) || got.Stdin != "" || len(got.Files) != 0 {
 		t.Errorf("Attach = %+v, want only the argv %q", got, want)
+	}
+}
+
+// A resumed session first reports what the last turn left behind and prints
+// a result line with nothing in it, then starts the real turn. The stream is
+// one turn: what follows the first result is read, and the turn ends at the
+// last result.
+func TestAResumedStreamWithAnEmptyResultFirstIsOneTurn(t *testing.T) {
+	n := driver.NewNormaliser(Driver{})
+	var all []driver.Event
+	err := n.Run(bytes.NewReader(stream(t, "resume_unfinished")), func(_ []byte, got []driver.Event) { all = append(all, got...) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tools, ends, usage int
+	for _, e := range all {
+		switch e.Kind {
+		case driver.Tool:
+			tools++
+		case driver.End:
+			ends++
+		case driver.Usage:
+			usage++
+		}
+	}
+	if tools != 1 || ends != 2 || usage != 1 {
+		t.Errorf("tools %d, ends %d, usage %d; want the real turn's tool call and usage kept after the first result", tools, ends, usage)
+	}
+	if tail := n.Tail(); tail[len(tail)-1].Kind != driver.End {
+		t.Errorf("the stream does not end on its last result: %+v", tail)
+	}
+	if got := (Driver{}).Classify(0, n.Tail()); got.Kind != driver.OK {
+		t.Errorf("outcome %+v, want ok", got)
+	}
+}
+
+// A saddle turn has nobody to wait for a background command: the turn ends
+// when the agent stops talking and takes the command with it. So the CLI is
+// told to keep every command in the foreground, and given a Bash timeout that
+// fits a repo's hooks and test suites.
+func TestATurnKeepsBashInTheForegroundWithALongTimeout(t *testing.T) {
+	for _, c := range []driver.Cmd{Driver{}.Start(driver.Turn{}), Driver{}.Resume(driver.Turn{}, "abc")} {
+		for _, want := range []string{"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1", "BASH_DEFAULT_TIMEOUT_MS=1800000", "BASH_MAX_TIMEOUT_MS=3600000"} {
+			if !slices.Contains(c.Env, want) {
+				t.Errorf("env %q lacks %s", c.Env, want)
+			}
+		}
 	}
 }
