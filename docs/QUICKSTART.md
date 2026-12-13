@@ -8,7 +8,7 @@ repo, step 2 also moves v1 out of the way; the README's
 ## 1. Install
 
 You need Go 1.27, git, `gh` (signed in: `gh auth status`) and at least one
-signed-in agent CLI: `claude`, `codex` or `grok`.
+signed-in agent CLI: `claude`, `codex`, `agy` (Antigravity) or `grok`.
 
 ```sh
 git clone https://github.com/brandonapol/saddle && cd saddle
@@ -168,7 +168,7 @@ the engine again and it carries on from the database.
 ## Optional
 
 - **Your own session as the orchestrator**: `saddle connect claude` (or
-  `codex`, `grok`) writes an MCP entry and a skill into the repo;
+  `codex`, `antigravity`, `grok`) writes an MCP entry and a skill into the repo;
   `saddle connect --remove claude` takes them out.
 - **Loops**: `saddle loop add "look at the open PRs and fix what is red"
   --every 30m --until main-green` puts a prompt in the orchestrator's inbox

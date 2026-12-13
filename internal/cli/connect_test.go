@@ -24,9 +24,10 @@ func TestConnectWritesEachCLIsFilesInTheRepoAndRemoveTakesThemOut(t *testing.T) 
 	t.Setenv("CODEX_HOME", filepath.Join(home, ".codex"))
 	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude"))
 	for cli, files := range map[string][2]string{
-		"claude": {".mcp.json", ".claude/skills/saddle/SKILL.md"},
-		"codex":  {".codex/config.toml", ".agents/skills/saddle/SKILL.md"},
-		"grok":   {".grok/config.toml", ".grok/skills/saddle/SKILL.md"},
+		"antigravity": {".agents/mcp_config.json", ".agents/skills/saddle/SKILL.md"},
+		"claude":      {".mcp.json", ".claude/skills/saddle/SKILL.md"},
+		"codex":       {".codex/config.toml", ".agents/skills/saddle/SKILL.md"},
+		"grok":        {".grok/config.toml", ".grok/skills/saddle/SKILL.md"},
 	} {
 		repo := t.TempDir()
 		dir := filepath.Join(repo, store.StateDir)
@@ -61,7 +62,7 @@ func TestConnectWritesEachCLIsFilesInTheRepoAndRemoveTakesThemOut(t *testing.T) 
 	}
 	dir := filepath.Join(t.TempDir(), store.StateDir)
 	open(t, dir)
-	for args, says := range map[string]string{"connect": "usage: saddle connect [--remove] claude|codex|grok", "connect vim": `"vim" is not a CLI saddle connects`} {
+	for args, says := range map[string]string{"connect": "usage: saddle connect [--remove] antigravity|claude|codex|grok", "connect vim": `"vim" is not a CLI saddle connects`} {
 		if errs := fails(t, 2, append(strings.Fields(args), "--state", dir)...); !strings.Contains(errs, says) {
 			t.Errorf("saddle %s said %q; want %q", args, errs, says)
 		}

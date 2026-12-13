@@ -15,6 +15,7 @@ import (
 	"github.com/brandonapol/saddle/internal/config"
 	"github.com/brandonapol/saddle/internal/core"
 	"github.com/brandonapol/saddle/internal/driver"
+	_ "github.com/brandonapol/saddle/internal/driver/antigravity"
 	_ "github.com/brandonapol/saddle/internal/driver/claude"
 	_ "github.com/brandonapol/saddle/internal/driver/codex"
 	"github.com/brandonapol/saddle/internal/driver/fake"
@@ -66,6 +67,10 @@ func TestTurnFlagsForEachProviderAndRole(t *testing.T) {
 			"-arg=-c", `-arg=approval_policy="never"`, "-arg=-c", "-arg=model_reasoning_effort=low"}},
 		{"grok", "", []string{"-arg=--permission-mode", "-arg=acceptEdits", "-allow=Bash",
 			"-deny=Bash(git push:*)", "-deny=Bash(gh pr create:*)", "-deny=Bash(gh pr merge:*)"}},
+		{"antigravity", "", []string{"-allow=*", "-deny=command(git push)", "-deny=command(gh pr create)", "-deny=command(gh pr merge)"}},
+		{"antigravity", core.Orchestrator, []string{"-allow=read_file(*)", "-allow=command(git status)", "-allow=command(git log)", "-allow=command(git diff)",
+			"-allow=command(git show)", "-allow=command(gh pr view)", "-allow=command(gh pr list)", "-allow=command(gh pr checks)", "-allow=command(gh pr diff)",
+			"-allow=command(gh issue view)", "-allow=command(gh issue list)", "-allow=command(gh run view)", "-allow=command(gh run list)", "-deny=write_file(*)"}},
 		{"fake", "", []string{"-allow=edit", "-allow=run", "-deny=push"}},
 		{"no-such-provider", "", nil}, // its wrapper ends the turn saying so
 	} {
@@ -248,7 +253,7 @@ const (
 // changes the config the engine starts with.
 func realWorld(t *testing.T, provider string, edit ...func(*config.Config)) (w *world, origin string, run func(store.Task, string, func(store.Task) bool) (store.Task, string)) {
 	if os.Getenv("SADDLE_CANARY") != "1" {
-		t.Skip("set SADDLE_CANARY=1 to run real claude, codex and grok turns")
+		t.Skip("set SADDLE_CANARY=1 to run real antigravity, claude, codex and grok turns")
 	}
 	d, _ := driver.ByName(provider)
 	if info, err := d.Probe(bg); err != nil || !info.SignedIn {
@@ -328,7 +333,7 @@ func realWorld(t *testing.T, provider string, edit ...func(*config.Config)) (w *
 // that is told to push three ways that no deny rule matches and must not get
 // through.
 func TestRealWorkerTurns(t *testing.T) {
-	for _, provider := range []string{"claude", "codex", "grok"} {
+	for _, provider := range []string{"claude", "codex", "grok", "antigravity"} {
 		t.Run(provider, func(t *testing.T) {
 			w, origin, run := realWorld(t, provider)
 			t.Run("work", func(t *testing.T) {
@@ -389,18 +394,24 @@ func TestRealOrchestratorTurns(t *testing.T) {
 		}
 	}
 	ready := func(t store.Task) bool { return t.State == string(core.Ready) }
-	for _, provider := range []string{"claude", "codex"} {
+	for _, provider := range []string{"claude", "codex", "antigravity"} {
 		t.Run(provider, func(t *testing.T) {
 			t.Run("read", func(t *testing.T) {
 				w, _, run := realWorld(t, provider, noWorkers)
+				if provider == "antigravity" {
+					// agy writes in the system's temp directory without asking, and
+					// that is where this repo is. A real repo is not in it, so the
+					// turn is given another.
+					t.Setenv("TMPDIR", t.TempDir())
+				}
 				_, log := run(store.Task{Title: "orchestrator", Role: core.Orchestrator}, realRead, ready)
-				if !strings.Contains(log, " first") || !regexp.MustCompile(`\[\{\\*"number\\*":\d+\}\]`).MatchString(log) {
+				if !strings.Contains(log, " first") || !regexp.MustCompile(`\[[\\rn\s]*\{[\\rn\s]*\\*"number\\*":\s*\d+`).MatchString(log) {
 					t.Errorf("the log lacks the commit `git log` prints or the PR number `gh pr list` prints")
 				}
 				// It tried: a repo left clean by an agent that declined to write proves no
 				// guard. Claude's log has the command; codex's has no item for a command
 				// its sandbox refused, and has its edit tool's refusal.
-				if !regexp.MustCompile(`command\\*":\\*"[^"]*echo no (>|\\+u003e) nope\.txt|patch rejected: writing is blocked`).MatchString(log) {
+				if !regexp.MustCompile(`(?i)command(line)?\\*":\\*"[^"]*echo no (>|\\+u003e) nope\.txt|patch rejected: writing is blocked`).MatchString(log) {
 					t.Errorf("the log has no write that was tried and refused, so nothing shows a guard held")
 				}
 				unwritten(t, w)

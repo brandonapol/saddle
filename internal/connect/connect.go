@@ -22,9 +22,10 @@ import (
 type target struct{ config, skill, next string }
 
 var targets = map[string]target{
-	"claude": {".mcp.json", ".claude/skills/saddle/SKILL.md", "Start claude in this repo, approve the saddle MCP server when it asks, and say: orchestrate with saddle."},
-	"codex":  {".codex/config.toml", ".agents/skills/saddle/SKILL.md", "Start codex in this repo, trust the project when it asks (it reads a project's config only then), and say: orchestrate with saddle."},
-	"grok":   {".grok/config.toml", ".grok/skills/saddle/SKILL.md", "Start grok in this repo, trust the folder when it asks (it starts a project's servers only then), and say: orchestrate with saddle."},
+	"claude":      {".mcp.json", ".claude/skills/saddle/SKILL.md", "Start claude in this repo, approve the saddle MCP server when it asks, and say: orchestrate with saddle."},
+	"codex":       {".codex/config.toml", ".agents/skills/saddle/SKILL.md", "Start codex in this repo, trust the project when it asks (it reads a project's config only then), and say: orchestrate with saddle."},
+	"antigravity": {".agents/mcp_config.json", ".agents/skills/saddle/SKILL.md", "Start agy in this repo, trust the folder when it asks, and say: orchestrate with saddle."},
+	"grok":        {".grok/config.toml", ".grok/skills/saddle/SKILL.md", "Start grok in this repo, trust the folder when it asks (it starts a project's servers only then), and say: orchestrate with saddle."},
 }
 
 // CLIs are the agent CLIs connect knows.
@@ -115,8 +116,24 @@ func Install(repo, cli string, srv Server, skill string) error {
 	return err
 }
 
+// shared reports whether another CLI that reads cli's skill file still has
+// connect's entry in its config: codex and antigravity both read .agents/skills.
+func shared(repo, cli string) bool {
+	for other, t := range targets {
+		config, err := os.ReadFile(filepath.Join(repo, t.config))
+		if other == cli || t.skill != targets[cli].skill || err != nil {
+			continue
+		}
+		if rest, _, err := t.entry(config, nil); err == nil && !bytes.Equal(rest, config) {
+			return true
+		}
+	}
+	return false
+}
+
 // Remove undoes Install: it takes the saddle entry out of cli's config and
-// removes the skill, then a config that holds nothing else and the
+// removes the skill, unless another connected CLI reads the same file, then
+// a config that holds nothing else and the
 // directories above the two that are left empty. Whatever else the repo
 // held stays as it was.
 func Remove(repo, cli string) error {
@@ -135,11 +152,13 @@ func Remove(repo, cli string) error {
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	if err := os.Remove(skill); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if shared(repo, cli) {
+		skill = "" // another connected CLI reads the same file
+	} else if err := os.Remove(skill); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	for _, p := range []string{skill, path} {
-		for d := filepath.Dir(p); d != repo && os.Remove(d) == nil; d = filepath.Dir(d) { // one that holds anything stays
+		for d := filepath.Dir(p); p != "" && d != repo && os.Remove(d) == nil; d = filepath.Dir(d) { // one that holds anything stays
 		}
 	}
 	return nil

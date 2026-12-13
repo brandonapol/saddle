@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/brandonapol/saddle/internal/acp"
 	"github.com/brandonapol/saddle/internal/config"
 	"github.com/brandonapol/saddle/internal/core"
 	"github.com/brandonapol/saddle/internal/driver"
@@ -42,6 +43,8 @@ func TestMain(m *testing.M) {
 			os.Exit(wrapper(os.Args[2:]))
 		case "mcp":
 			os.Exit(mcp.Main(bg, os.Getenv, "test", os.Stdin, os.Stdout, os.Stderr))
+		case "acp":
+			os.Exit(acp.Main(bg, os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
 		case "engine":
 			os.Exit(detached(os.Args[2:]))
 		}

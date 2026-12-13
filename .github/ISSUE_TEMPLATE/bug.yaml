@@ -62,6 +62,7 @@ body:
         - Claude Code
         - Grok
         - Codex
+        - Antigravity
         - Plugin session (this Claude Code is the orchestrator)
         - Not agent-specific
     validations:

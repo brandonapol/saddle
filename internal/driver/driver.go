@@ -12,7 +12,7 @@ import (
 // tested on recorded streams. Only Probe touches the machine. A driver
 // installs no hooks and never writes a file itself: it lists them in Cmd.
 type Driver interface {
-	// Name is the provider's name: claude, codex, grok.
+	// Name is the provider's name: antigravity, claude, codex, grok.
 	Name() string
 	// Probe reports whether the CLI is installed and signed in, and its
 	// version, without starting a model turn. A CLI that is missing is not an

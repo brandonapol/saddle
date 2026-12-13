@@ -1,8 +1,8 @@
 # saddle
 
 Saddle runs several coding agents on one repo at once. Each piece of work is
-a task: one agent (Claude Code, Codex or Grok) in its own git worktree, on
-its own branch, with one PR. Saddle starts the agents, checks and publishes
+a task: one agent (Claude Code, Codex, Antigravity or Grok) in its own git
+worktree, on its own branch, with one PR. Saddle starts the agents, checks and publishes
 their branches, sends red CI and conflicts back to the agent that wrote
 them, and asks the forge to merge, so nobody rebases or merges by hand.
 
@@ -23,7 +23,8 @@ train, stacked PRs) is at the tag `v0.1.0`. If you used that one, read
 
 You need Go 1.27, git, the CLI of your git host, signed in (`gh` for GitHub,
 `glab` for GitLab: [docs/gitlab.md](docs/gitlab.md)), and at least one
-agent CLI that is signed in: `claude`, `codex` or `grok`.
+agent CLI that is signed in: `claude`, `codex`, `agy` (Antigravity) or
+`grok`.
 
 ```sh
 git clone https://github.com/brandonapol/saddle && cd saddle
@@ -74,7 +75,7 @@ reads it again whenever it changes.
 | `saddle retry`, `saddle hold`, `saddle release`, `saddle kill` | Send a blocked or closed task back to work; keep a task from starting or its PR from merging; undo that; stop a task for good. |
 | `saddle mode` | Turn `automerge`, `autopilot`, `infinite` or `pause` on or off, or set a budget. |
 | `saddle logs`, `saddle attach` | Read a task's newest turn; open the real CLI on its session. |
-| `saddle connect` | Make your own claude, codex or grok session this repo's orchestrator. |
+| `saddle connect` | Make your own claude, codex, antigravity or grok session this repo's orchestrator. |
 | `saddle doctor` | The preflight. Exits 1 when a check fails. |
 | `saddle down` | Stop the engine. The next command that changes something starts it again. |
 
@@ -144,7 +145,8 @@ the engine and the running turns.
 One agent is the orchestrator: it plans, spawns tasks, answers workers'
 questions and tells you what you need to know. It edits no files. Talk to
 it in the chat pane of `saddle up`, or make your own session the
-orchestrator with `saddle connect claude` (or `codex`, `grok`), which
+orchestrator with `saddle connect claude` (or `codex`, `antigravity`,
+`grok`), which
 writes an MCP entry and a skill into the repo. For Claude Code there is
 also a plugin with the same two things:
 
