@@ -4,9 +4,9 @@ Status: accepted ([ADR 0013](adr/0013-saddle-v2.md)), and the code on `main`
 since the cutover (#986). Tracking epic: #955. "v2" is this design's name,
 not a version number: it ships as v0.2.0, and v1 is the tag `v0.1.0`.
 
-Saddle v2 is a harness of harnesses. One agent CLI (Claude Code, Codex or
-Grok) is the orchestrator. It hands tasks to worker agents on any of the
-three, each in its own git worktree, and saddle gets their work onto main as
+Saddle v2 is a harness of harnesses. One agent CLI (Claude Code, Codex,
+Antigravity or Grok) is the orchestrator. It hands tasks to worker agents on
+any of the four, each in its own git worktree, and saddle gets their work onto main as
 one PR per task without anyone rebasing, retargeting or merging by hand.
 
 v2 is a rewrite, not a refactor. v1 is about 120,000 lines of Go outside
@@ -19,8 +19,8 @@ These are the things that make saddle worth using. Everything else is
 negotiable.
 
 1. **One parent agent.** You talk to one chat; it plans, spawns and reports.
-2. **Any of three CLIs in either role.** Orchestrator and workers run on
-   claude, codex or grok, picked per task by difficulty and remaining quota.
+2. **Any of four CLIs in either role.** Orchestrator and workers run on
+   claude, codex, antigravity or grok, picked per task by difficulty and remaining quota.
 3. **Isolation.** One task, one worktree, one branch, one PR (ADR 0012).
 4. **Hands-off landing.** Nobody rebases by hand. A conflict or red CI goes
    back to the task that owns the branch. No model is ever the merger
@@ -83,7 +83,7 @@ A reviewer can check code against these.
 ```
  you ── saddle up (TUI) ──────────────┐ reads state.db and attempt logs,
                                       │ writes inbox and settings rows
- your own claude/codex/grok session   │
+ your own agent CLI's session         │
    └─ saddle mcp --role orchestrator ─┤
                                       ▼
                           .saddle/state.db (SQLite, WAL)
@@ -92,7 +92,8 @@ A reviewer can check code against these.
    ├─ forge (gh): one batched read per tick
    ├─ git: worktrees, fetch, push
    └─ starts ─▶ saddle turn <attempt>   (one per running turn, detached)
-                   ├─ claude -p | codex exec | grok -p   in the worktree
+                   ├─ claude -p | codex exec | grok -p | saddle acp -- agy acp
+                   │     in the worktree
                    │     └─ saddle mcp --role worker ────┘ finish, ask
                    └─ .saddle/logs/<task>/<attempt>.jsonl
 ```
@@ -227,8 +228,8 @@ Six states. `fixing`, `landed`, `queued`, `idle`, `parked`, `repairing`,
 
 ## Agents: drivers and turns
 
-A driver is data plus two functions. Three ship (claude, codex, grok) and a
-fake for tests.
+A driver is data plus two functions. Four ship (claude, codex, grok,
+antigravity) and a fake for tests.
 
 ```go
 type Driver interface {
@@ -248,12 +249,23 @@ stream normaliser wraps `Parse` and holds what every driver's stream obeys:
 only those six events. A stream may carry several `end` events (a resumed
 claude session prints an empty result first), and the last one decides.
 
-| | claude | codex | grok |
-|---|---|---|---|
-| start | `claude -p --output-format stream-json` | `codex exec --json --sandbox workspace-write` | `grok -p --output-format streaming-messages-json` |
-| resume | `--resume <id>` | `codex exec resume <id>` | `-r <id>` |
-| MCP | `--mcp-config <file>` | generated `config.toml` | generated agent definition, `--agent <file>` |
-| unattended | allow and deny lists on the command line | sandbox flags | `--allow` / `--deny` |
+| | claude | codex | grok | antigravity |
+|---|---|---|---|---|
+| start | `claude -p --output-format stream-json` | `codex exec --json --sandbox workspace-write` | `grok -p --output-format streaming-messages-json` | `saddle acp -- agy acp` |
+| resume | `--resume <id>` | `codex exec resume <id>` | `-r <id>` | `saddle acp --session <id>` |
+| MCP | `--mcp-config <file>` | generated `config.toml` | generated agent definition, `--agent <file>` | `--mcp <json>`, given to the session |
+| unattended | allow and deny lists on the command line | sandbox flags | `--allow` / `--deny` | the bridge answers each permission request from `--allow` / `--deny` |
+
+- **Antigravity runs behind a bridge.** `agy -p` reads MCP servers only from
+  a file in the owner's home or in the workspace, so a turn could not be
+  given saddle's server without writing in the worktree. Its ACP server
+  (`agy acp`, the Agent Client Protocol: JSON-RPC on stdio) takes the
+  servers, the working directory and the model per session, but ACP is a
+  dialogue and a driver's command is one argv with a fixed stdin. So the
+  driver's command is `saddle acp ... -- agy acp` (`internal/acp`): it opens
+  or resumes the session, sends the prompt, answers what agy asks, and
+  prints every line either side said, which is the stream the driver
+  parses. It lives for one turn, writes no file and knows nothing of tasks.
 
 - **Usage comes from the stream.** Each `usage` event is added to its
   attempt and to the `usage` row of that minute, task, provider and model
@@ -341,6 +353,28 @@ claude session prints an empty result first), and the last one decides.
     back. Checked on real turns of codex-cli 0.172.0
     (`TestRealOrchestratorTurns`, `TestRealWorkerTurns`).
   - **grok**: the same rules as claude, not yet checked on a real turn.
+  - **antigravity**: `agy acp` reads no rules for one session, so the
+    bridge holds them, in agy's own spelling (`command(git push)`,
+    `mcp(saddle/*)`, `write_file(*)`, `*`), and answers each permission
+    request: a deny rule that matches any command of a line refuses it, and
+    otherwise every command of the line needs an allow rule; a line with a
+    redirect or a substitution needs a rule for every command. A turn
+    cannot ask, so what no rule allows is refused. agy ends its turn at a
+    refusal, as it does when its user says no, so the bridge prompts the
+    session again, saying what was refused, up to five times: one turn of
+    saddle's can be several of agy's, and each one's usage is added. A
+    worker is allowed everything but `git push`, `gh pr create` and `gh pr
+    merge`. agy never asks before an edit inside its workspace, so the
+    orchestrator's session gets its attempt directory as the workspace:
+    git and `gh` still read the repo from there, and an edit of a file of
+    the repo is outside it, asked for and refused. What this does not hold:
+    agy writes in the system's temp directory without asking, so a repo
+    kept under it is not read-only to the orchestrator; an owner whose own
+    agy settings approve every tool has nothing asked and so nothing
+    refused; and the MCP servers of the owner's own agy config load beside
+    saddle's. agy reports tokens when a prompt ends and no cost. Checked on
+    real turns of agy 1.5.30 (`TestRealOrchestratorTurns`,
+    `TestRealWorkerTurns`).
 - **config.toml is read again when its mtime changes**, at the start of a
   tick. A file that does not load keeps the last good config, and the error
   is the `config_error` setting, which `status` shows.
@@ -446,7 +480,7 @@ inbox, and each message, question or finished task is a turn.
   current state from the database, so a fresh session on another CLI can take
   over at any time: quota failover, `/model`, or a crash. No conversation
   migration, no compaction emulation.
-- **Bring your own session.** `saddle connect claude|codex|grok` installs the
+- **Bring your own session.** `saddle connect <cli>` installs the
   MCP server and a short brief into your own interactive CLI. That session
   then orchestrates with the same tools, and waits with the `wait` tool,
   which returns when something needs it. No bridges, plugin engine or mod.
@@ -480,7 +514,9 @@ As built (#978):
 - **Its role is read-only**, through each driver's `Permit`, like any
   turn's. On claude it has no Edit, Write or NotebookEdit tool and only the
   read-only git and `gh` commands are allowed; on codex everything is
-  read-only and nothing is approved. A real turn on each reads with git and
+  read-only and nothing is approved; on antigravity the bridge allows the
+  read-only git and `gh` commands and refuses every edit. A real turn on
+  each reads with git and
   `gh`, has its writes refused, and spawns a task for each piece of work
   the owner names.
 - **A turn that was cut short gives its messages back.** When a turn ends
@@ -505,10 +541,14 @@ As built (#978):
   | claude | `.mcp.json` | `.claude/skills/saddle/SKILL.md` | approves the server when claude asks |
   | codex | `.codex/config.toml` | `.agents/skills/saddle/SKILL.md` | trusts the project: codex reads a project's config only then |
   | grok | `.grok/config.toml` | `.grok/skills/saddle/SKILL.md` | trusts the folder |
+  | antigravity | `.agents/mcp_config.json` | `.agents/skills/saddle/SKILL.md` | trusts the folder |
 
-  In a TOML config the entry is a marked block at the end; in `.mcp.json`
-  it is the `saddle` key of `mcpServers`, and the file is written again as
-  indented JSON. `connect --remove` takes out the entry and the skill, then
+  In a TOML config the entry is a marked block at the end; in a JSON one
+  (`.mcp.json`, `.agents/mcp_config.json`) it is the `saddle` key of
+  `mcpServers`, and the file is written again as indented JSON. codex and
+  antigravity read the same skill file, so `--remove` of one leaves it
+  while the other is still connected. `connect --remove` takes out the entry
+  and the skill, then
   removes a config that holds nothing else and the directories above the two
   that are left empty. It keeps no record of which directories it made, so
   an empty directory that was there before connect goes too. The same skill
@@ -1038,7 +1078,8 @@ autopilot on.
   internal/core/         Transition, Plan, Route: pure, no I/O
   internal/config/       one typed read of config.toml; reads only
   internal/engine/       observe, apply, timers, the lock
-  internal/driver/       claude, codex, grok, fake; stream normaliser
+  internal/driver/       claude, codex, grok, antigravity, fake; stream normaliser
+  internal/acp/          `saddle acp`: one turn's dialogue with an ACP agent
   internal/turn/         the turn wrapper
   internal/git/          worktrees, fetch, rebase, push
   internal/forge/        GitHub over gh, fake forge

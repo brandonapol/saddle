@@ -75,7 +75,7 @@ func newMachine(t *testing.T) *machine {
 		return []byte(m.settings), nil
 	}
 	t.Cleanup(func() { askForge = old })
-	for _, name := range []string{"claude", "codex", "grok"} {
+	for _, name := range []string{"antigravity", "claude", "codex", "grok"} {
 		real, _ := driver.ByName(name)
 		t.Cleanup(func() { driver.Register(real) })
 		m.info[name] = &driver.Info{Installed: true, SignedIn: true, Version: "1.2.3"}
@@ -153,7 +153,7 @@ func TestDoctorOnAHealthyMachine(t *testing.T) {
 			t.Errorf("%s is %+v; want everything ok but required checks, and only grok not verified", name, c)
 		}
 	}
-	if c := checks["required checks"]; len(checks) != 16 || c.Status != "warn" ||
+	if c := checks["required checks"]; len(checks) != 17 || c.Status != "warn" ||
 		c.Detail != "main requires no status checks; saddle is waiting for all of them itself." || c.Fix != "Add required checks to the ruleset to let the forge hold PRs." {
 		t.Errorf("got %d checks, and required checks is %+v", len(checks), c)
 	}
@@ -186,8 +186,8 @@ func TestDoctorOnAHealthyMachine(t *testing.T) {
 			t.Errorf("doctor printed\n%s\nwithout %q", text, line)
 		}
 	}
-	if n := strings.Count(text, "\n"); n != 17 {
-		t.Errorf("doctor printed %d lines, want 16 checks and one fix:\n%s", n, text)
+	if n := strings.Count(text, "\n"); n != 18 {
+		t.Errorf("doctor printed %d lines, want 17 checks and one fix:\n%s", n, text)
 	}
 	snap := m.snap(t)
 	if bad := core.FailingChecks(snap.Settings[core.DoctorKey].Value); len(bad) != 1 || bad[0].Name != "required checks" || snap.Settings[core.DoctorKey].UpdatedBy != "doctor" {
@@ -297,7 +297,7 @@ func TestDoctorPutsASignedOutProviderOutAndBringsItBack(t *testing.T) {
 	if p, _ := provider(snap, "claude"); p.Available || p.OutUntil != 0 || !strings.HasPrefix(p.Detail, "doctor: ") {
 		t.Errorf("claude signed out, and its row is %+v", p)
 	}
-	m.info["codex"].SignedIn = false
+	m.info["codex"].SignedIn, m.info["antigravity"].SignedIn = false, false
 	if checks = m.doctor(t, 1); checks["provider codex"].Status != "fail" || checks["provider claude"].Status != "fail" {
 		t.Errorf("no verified provider can run a turn: codex is %+v, claude %+v", checks["provider codex"], checks["provider claude"])
 	}

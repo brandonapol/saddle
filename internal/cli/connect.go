@@ -14,7 +14,7 @@ import (
 )
 
 func init() {
-	register(Command{Name: "connect", Args: "[--remove] claude|codex|grok",
+	register(Command{Name: "connect", Args: "[--remove] antigravity|claude|codex|grok",
 		Help:    "make your own session of an agent CLI this repo's orchestrator: its MCP entry and the brief as a skill, in this repo only",
 		Example: "saddle connect claude", Run: runConnect})
 }

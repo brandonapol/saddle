@@ -1,0 +1,2 @@
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"saddle","version":"1"},"protocolVersion":1}}
+{"jsonrpc":"2.0","error":{"code":-32000,"message":"saddle acp: the agent exited before it answered initialize"}}

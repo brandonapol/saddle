@@ -33,7 +33,7 @@ func defaults() Config {
 		Tickets:   Tickets{Label: "saddle:ready"},
 		Infinite:  Infinite{Every: 15 * time.Minute},
 		Questions: Questions{EscalateAfter: 10 * time.Minute},
-		Providers: map[string]Provider{"claude": claude, "codex": provider, "grok": grok},
+		Providers: map[string]Provider{"antigravity": provider, "claude": claude, "codex": provider, "grok": grok},
 	}
 }
 
@@ -121,7 +121,7 @@ func TestEveryKeyRoundTripsFromTheTemplate(t *testing.T) {
 		Window: 5 * time.Hour, Budget: 50, Capabilities: []string{"images"}, Args: []string{"--verbose"},
 		Verified: true, Price: Price{In: 3, Out: 15},
 	}
-	got.Providers = map[string]Provider{"claude": claude, "codex": want.Providers["codex"], "grok": want.Providers["grok"]}
+	got.Providers = map[string]Provider{"antigravity": want.Providers["antigravity"], "claude": claude, "codex": want.Providers["codex"], "grok": want.Providers["grok"]}
 	if !got.Budget.Until.Equal(want.Budget.Until) {
 		t.Errorf("budget.until = %v, want %v", got.Budget.Until, want.Budget.Until)
 	}

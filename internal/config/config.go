@@ -39,7 +39,7 @@ type Config struct {
 		Provider string `toml:"provider"`
 		Model    string `toml:"model"`
 	} `toml:"orchestrator"`
-	Providers map[string]Provider `toml:"providers"` // always holds claude, codex and grok
+	Providers map[string]Provider `toml:"providers"` // always holds antigravity, claude, codex and grok
 }
 
 type (
@@ -175,7 +175,7 @@ func parse(text string) (Config, error) {
 		Tickets:   Tickets{Label: "saddle:ready"},
 		Infinite:  Infinite{Every: 15 * time.Minute},
 		Questions: Questions{EscalateAfter: 10 * time.Minute},
-		Providers: map[string]Provider{"claude": {}, "codex": {}, "grok": {}},
+		Providers: map[string]Provider{"antigravity": {}, "claude": {}, "codex": {}, "grok": {}},
 	}
 	md, err := toml.Decode(text, &c)
 	if err != nil && strings.Contains(err.Error(), "invalid duration") {
@@ -207,7 +207,7 @@ func parse(text string) (Config, error) {
 		}
 	}
 	if _, ok := c.Providers[c.Orchestrator.Provider]; !ok && c.Orchestrator.Provider != "" {
-		return c, fmt.Errorf("orchestrator.provider = %q: want claude, codex, grok or another [providers.<name>]", c.Orchestrator.Provider)
+		return c, fmt.Errorf("orchestrator.provider = %q: want antigravity, claude, codex, grok or another [providers.<name>]", c.Orchestrator.Provider)
 	}
 	for key, e := range map[string][]string{ // each key's value, then the values it accepts
 		"repo.attribution": {c.Repo.Attribution, "", "none", "allowed"},

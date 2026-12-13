@@ -17,7 +17,7 @@ func TestTheOrchestratorsProviderAndModel(t *testing.T) {
 		t.Errorf("unset, [orchestrator] = %+v, %v; want nothing: it is routed like a standard task", c.Orchestrator, err)
 	}
 	_, err = load(t, "[orchestrator]\nprovider = \"gemini\"\n")
-	for _, want := range []string{`orchestrator.provider = "gemini"`, "claude, codex, grok", "config.toml"} {
+	for _, want := range []string{`orchestrator.provider = "gemini"`, "antigravity, claude, codex, grok", "config.toml"} {
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("a provider saddle does not know: error %v does not contain %q", err, want)
 		}

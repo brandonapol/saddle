@@ -57,7 +57,7 @@ func put(t *testing.T, root, rel, content string) {
 func entry(t *testing.T, cli, config string) (got Server) {
 	t.Helper()
 	var servers map[string]Server
-	if cli == "claude" {
+	if cli == "claude" || cli == "antigravity" {
 		var file struct {
 			Servers map[string]Server `json:"mcpServers"`
 		}
@@ -90,9 +90,10 @@ func entry(t *testing.T, cli, config string) (got Server) {
 // no directory of connect's is left. Nothing outside the repo is touched.
 func TestConnectWritesAndRemovesEachCLIsConfigInAnEmptyRepo(t *testing.T) {
 	files := map[string][2]string{
-		"claude": {".mcp.json", ".claude/skills/saddle/SKILL.md"},
-		"codex":  {".codex/config.toml", ".agents/skills/saddle/SKILL.md"},
-		"grok":   {".grok/config.toml", ".grok/skills/saddle/SKILL.md"},
+		"antigravity": {".agents/mcp_config.json", ".agents/skills/saddle/SKILL.md"},
+		"claude":      {".mcp.json", ".claude/skills/saddle/SKILL.md"},
+		"codex":       {".codex/config.toml", ".agents/skills/saddle/SKILL.md"},
+		"grok":        {".grok/config.toml", ".grok/skills/saddle/SKILL.md"},
 	}
 	if got := CLIs(); len(got) != len(files) {
 		t.Fatalf("CLIs() = %v; the test knows %d", got, len(files))
@@ -136,10 +137,12 @@ func TestConnectWritesAndRemovesEachCLIsConfigInAnEmptyRepo(t *testing.T) {
 func TestConnectKeepsAndRestoresWhatTheRepoAlreadyHad(t *testing.T) {
 	const otherTOML = "model = \"x\"\n\n[mcp_servers.other]\ncommand = \"other\"\n\n[model_providers.p]\nname = \"p\""
 	const otherJSON = `{"mcpServers":{"other":{"command":"other","args":["a"]}},"note":"kept"}`
+	isJSON := func(cli string) bool { return cli == "claude" || cli == "antigravity" }
 	for cli, c := range map[string]struct{ config, had, skills string }{
-		"claude": {".mcp.json", otherJSON, ".claude/skills/mine/SKILL.md"},
-		"codex":  {".codex/config.toml", otherTOML, ".agents/skills/mine/SKILL.md"},
-		"grok":   {".grok/config.toml", otherTOML + "\n", ".grok/skills/mine/SKILL.md"},
+		"antigravity": {".agents/mcp_config.json", otherJSON, ".agents/skills/mine/SKILL.md"},
+		"claude":      {".mcp.json", otherJSON, ".claude/skills/mine/SKILL.md"},
+		"codex":       {".codex/config.toml", otherTOML, ".agents/skills/mine/SKILL.md"},
+		"grok":        {".grok/config.toml", otherTOML + "\n", ".grok/skills/mine/SKILL.md"},
 	} {
 		repo := t.TempDir()
 		put(t, repo, c.config, c.had)
@@ -152,18 +155,18 @@ func TestConnectKeepsAndRestoresWhatTheRepoAlreadyHad(t *testing.T) {
 		if srv := entry(t, cli, with); srv.Command != server.Command {
 			t.Errorf("%s: the entry reads back as %+v\n%s", cli, srv, with)
 		}
-		if !strings.Contains(with, "other") || !strings.Contains(with, map[bool]string{true: `"note"`, false: "[model_providers.p]"}[cli == "claude"]) {
+		if !strings.Contains(with, "other") || !strings.Contains(with, map[bool]string{true: `"note"`, false: "[model_providers.p]"}[isJSON(cli)]) {
 			t.Errorf("%s: what the config held is gone:\n%s", cli, with)
 		}
 		if err := Remove(repo, cli); err != nil {
 			t.Fatal(err)
 		}
 		after := tree(t, repo)
-		if cli == "claude" { // JSON is written again: the same value, not the same bytes
+		if isJSON(cli) { // JSON is written again: the same value, not the same bytes
 			var was, is any
 			_ = json.Unmarshal([]byte(before[c.config]), &was)
 			if err := json.Unmarshal([]byte(after[c.config]), &is); err != nil || !slices.Equal(marshal(was), marshal(is)) {
-				t.Errorf("claude: .mcp.json was %s and is %s (%v)", before[c.config], after[c.config], err)
+				t.Errorf("%s: %s was %s and is %s (%v)", cli, c.config, before[c.config], after[c.config], err)
 			}
 			after[c.config] = before[c.config]
 		}
@@ -250,5 +253,33 @@ func TestThePluginHoldsTheSameSkillAndTheOrchestratorsServer(t *testing.T) {
 	}
 	if err != nil || manifest.Name == "" || manifest.Description == "" || manifest.Version == "" {
 		t.Errorf("the plugin's manifest is %+v (%v); want a name, a description and a version", manifest, err)
+	}
+}
+
+// codex and antigravity read their skills from the same directory, so the
+// two share one skill file: taking one CLI out leaves the file for the
+// other, and taking out the last removes it.
+func TestRemoveKeepsASkillAnotherConnectedCLIReads(t *testing.T) {
+	const skill = ".agents/skills/saddle/SKILL.md"
+	for _, order := range [][2]string{{"codex", "antigravity"}, {"antigravity", "codex"}} {
+		repo := t.TempDir()
+		for _, cli := range order {
+			if err := Install(repo, cli, server, "the skill"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := Remove(repo, order[0]); err != nil {
+			t.Fatal(err)
+		}
+		left := tree(t, repo)
+		if _, gone := left[targets[order[0]].config]; left[skill] != "the skill" || left[targets[order[1]].config] == "" || gone {
+			t.Errorf("after removing %s, with %s still connected, the repo holds %v; want %s's config and the skill", order[0], order[1], left, order[1])
+		}
+		if err := Remove(repo, order[1]); err != nil {
+			t.Fatal(err)
+		}
+		if left := tree(t, repo); len(left) != 0 {
+			t.Errorf("after removing both the repo still holds %v", left)
+		}
 	}
 }

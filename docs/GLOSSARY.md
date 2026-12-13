@@ -45,8 +45,8 @@ its that are gone are listed at the end.
 - **outcome**: how a turn ended: `ok`, `quota` (with the reset time if the
   CLI gave one), `auth`, `crash`, `timeout` or `interrupted`. `ok` says the
   CLI ran and exited, not that the worker finished.
-- **provider**: whose CLI and quota a turn runs on: `claude`, `codex` or
-  `grok`. A provider is *available* or *out* (until a reset time, which is
+- **provider**: whose CLI and quota a turn runs on: `claude`, `codex`,
+  `grok` or `antigravity` (Google's `agy`). A provider is *available* or *out* (until a reset time, which is
   an hour after a `quota` outcome that gave none).
 - **usage**: the tokens and dollars a provider's CLI reported in its
   stream, kept per minute, task, provider and model. An **estimate** is a
@@ -278,6 +278,9 @@ inside it.
   the engine itself.
 - **`saddle turn`**: run one attempt's turn. The engine starts it; nobody
   types it.
+- **`saddle acp`**: hold one turn's dialogue with an agent CLI that speaks
+  the Agent Client Protocol, which is how an antigravity turn runs. A
+  driver's command starts it; nobody types it.
 - **`saddle mcp`**: the MCP server an agent's CLI starts, for the role and
   task its environment names.
 - **`saddle states`**: print the task states and the transition table.

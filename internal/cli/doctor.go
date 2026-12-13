@@ -15,6 +15,7 @@ import (
 	"github.com/brandonapol/saddle/internal/config"
 	"github.com/brandonapol/saddle/internal/core"
 	"github.com/brandonapol/saddle/internal/driver"
+	_ "github.com/brandonapol/saddle/internal/driver/antigravity"
 	_ "github.com/brandonapol/saddle/internal/driver/claude" // the drivers register themselves
 	_ "github.com/brandonapol/saddle/internal/driver/codex"
 	_ "github.com/brandonapol/saddle/internal/driver/grok"

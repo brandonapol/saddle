@@ -32,7 +32,7 @@ var (
 
 // attributionRes match the lines that credit an AI tool. A human co-author
 // is not one.
-const aiNames = `(claude|anthropic|codex|openai|chatgpt|grok|x\.ai|copilot|gemini|cursor|aider|devin)`
+const aiNames = `(claude|anthropic|codex|openai|chatgpt|grok|x\.ai|copilot|gemini|antigravity|cursor|aider|devin)`
 
 var attributionRes = []*regexp.Regexp{
 	regexp.MustCompile(`(?im)^\s*co-authored-by:.*\b` + aiNames + `\b.*$`),
