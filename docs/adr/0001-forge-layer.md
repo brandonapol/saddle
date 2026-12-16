@@ -9,8 +9,9 @@ The decision holds: one package, `internal/forge`, is the only one that runs
 a forge's CLI (a test enforces it for `gh` and `glab`), and everything else
 goes through the `forge.Forge` interface. What changed with ADR 0013 is the
 interface itself, which is now the one in `internal/forge/forge.go`, and how
-a provider is chosen. The sections after this one describe v1 and are kept
-for their reasons and for the REST calls.
+a provider is chosen. Stop at `## Context` for v2: the sections from
+`## Context` onward describe v1 (`v0.1.0`) and are kept only for historical
+context.
 
 **Selection.** `[forge] cli` names the CLI and with it the provider: `"gh"`
 is `forge.GitHub`, `"glab"` is `forge.GitLab`, `"none"` is no forge. There is

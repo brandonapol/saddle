@@ -13,5 +13,6 @@ should have been about 10 stacks (#226), then a 17-deep stack in which one
 merge into a non-main base lost work and closed about 25 PRs (#751).
 
 ## What saddle does instead
-Only a declared `after` stacks. Everything else gets its own PR on main. See
-[ADR 0012](../docs/adr/0012-branches-are-the-truth.md).
+Nothing stacks. Every task branches off base and opens its PR against base;
+`Touches` keeps overlapping tasks from running together, and overlapping open
+PRs merge oldest first. See [ADR 0013](../docs/adr/0013-saddle-v2.md).

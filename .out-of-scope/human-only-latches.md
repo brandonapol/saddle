@@ -15,7 +15,8 @@ days (#774, #776). Most of those states also fix themselves once saddle
 looks at GitHub again.
 
 ## What saddle does instead
-Every guard, hold, sentinel or freeze lifts on its own when the condition
-clears, times out into a decision card with a default, or offers a command
-the orchestrator can run. Saddle reconciles its state against GitHub rather
-than trusting a flag (ADR 0004).
+Failed actions retry with backoff in `retries` and reset when inputs change,
+forge state is re-read every tick rather than trusted from local flags, and
+every non-terminal task state has a self-service command exit (`retry`,
+`answer`, `release`, `kill`) that the owner or orchestrator can run. See
+[ADR 0013](../docs/adr/0013-saddle-v2.md).

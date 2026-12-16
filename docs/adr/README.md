@@ -12,9 +12,9 @@ defined in [GLOSSARY.md](../GLOSSARY.md).
 | ADR | Decision | Status |
 |---|---|---|
 | [0001](0001-forge-layer.md) | One forge interface over `gh` and `glab` | Accepted |
-| [0002](0002-orchestrator-on-any-agent.md) | The orchestrator runs on codex or grok, not only Claude Code | Accepted |
+| [0002](0002-orchestrator-on-any-agent.md) | The orchestrator runs on codex or grok, not only Claude Code | Superseded by 0013 |
 | [0003](0003-landed-means-on-main.md) | Landing opens the PR; only merged into base is done | Superseded by 0012, then 0013 |
-| [0004](0004-reconcile-against-github.md) | Reconcile saddle's state against GitHub; no failure latches | Proposed |
+| [0004](0004-reconcile-against-github.md) | Reconcile saddle's state against GitHub; no failure latches | Superseded by 0013 |
 | [0005](0005-no-daemon.md) | No daemon: saddle runs in-process on SQLite | Superseded by 0013 |
 | [0006](0006-never-the-expensive-model-as-synchronizer.md) | Never use the expensive model to synchronize | Accepted |
 | [0007](0007-stacked-prs-by-dependency.md) | Stacked PRs by default, stacked only by dependency | Superseded by 0012, then 0013 |
@@ -30,15 +30,18 @@ defined in [GLOSSARY.md](../GLOSSARY.md).
 Write one, and get it accepted, before the code when a change:
 
 - reverses or bends an accepted ADR;
-- changes how work moves from a worker to base (the train, the stack, PRs,
-  merging), how workers run, or what saddle stores and where;
+- changes how work moves from a worker to base (publishing, PRs, checks,
+  merging), how turns run, or what saddle stores and where;
 - spans several packages or adds a new long-lived process or loop;
 - or its ticket says "needs an ADR".
 
 The code on `main` follows [ADR 0013](0013-saddle-v2.md), whose full design
-is [docs/ARCHITECTURE.md](../ARCHITECTURE.md). ADRs 0001, 0002, 0004 and
-0006 still hold under it. The superseded ones describe saddle v1, which is
-at the tag `v0.1.0`; they stay here as the record of why it changed.
+is [docs/ARCHITECTURE.md](../ARCHITECTURE.md). Only ADRs [0001](0001-forge-layer.md),
+[0006](0006-never-the-expensive-model-as-synchronizer.md) and
+[0013](0013-saddle-v2.md) are active (read only the "As it stands in v2"
+section at the top of 0001 and 0006, and stop before `## Context`). Every
+other ADR describes saddle v1 (`v0.1.0`) and stays here only as the record
+of why it changed.
 
 ## Conventions
 

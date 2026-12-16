@@ -13,6 +13,8 @@ It needs one process that sees every input, which is the daemon of #5.
 Without a daemon, inputs arrive in many short processes.
 
 ## What saddle does instead
-Decisions are made inline in `internal/app`, coordinated through SQLite
-transactions, and logged to the `events` table with a reason so they can be
-explained afterwards.
+Commands, the MCP server and the TUI read and write `.saddle/state.db`
+directly, with no RPC or event bus to a central process. One `saddle engine`
+per repo wakes on SQLite changes and forge polls, runs a pure
+`core.Plan(observation)` over stored state, and applies idempotent actions.
+See [ADR 0013](../docs/adr/0013-saddle-v2.md).

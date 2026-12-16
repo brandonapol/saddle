@@ -27,11 +27,12 @@ is settled:
   one, the design has probably drifted. A new term, or an old word in a new
   sense, goes into the glossary in the same PR (a test checks that every
   command is in it).
-- `docs/adr/`: accepted decisions. ADR 0013 is the design this code follows
-  (one engine over SQLite, headless turns, the forge as the merger); ADRs
-  0001, 0002, 0004, 0006 and 0012 still hold, and the ones 0013 replaced are
-  marked superseded. A change that reverses an accepted one, or that the
-  README there says needs an ADR, gets an ADR first.
+- `docs/adr/`: accepted decisions. ADR 0013 (`docs/ARCHITECTURE.md`) is the
+  design this code follows; only ADRs 0001, 0006 (read their "As it stands in
+  v2" top sections only) and 0013 are active. Every other ADR describes v1
+  (`v0.1.0`) and is marked superseded — skip them unless reversing a settled
+  decision. A change that reverses an accepted ADR, or that `docs/adr/README.md`
+  says needs one, gets an ADR first.
 - `.out-of-scope/`: ideas already rejected, with the reason and the issue.
   Answer that reason in a new issue before proposing one again.
 
