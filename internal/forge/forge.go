@@ -181,6 +181,12 @@ type PR struct {
 	AutoMerge bool // the forge has been asked to merge it when ready
 	InQueue   bool // it is in the forge's merge queue
 	Checks    []Check
+	// QueueFailed is set while the merge queue's rejection of the PR stands:
+	// the queue removed it because these checks failed on base with the PR
+	// merged in, and since then nothing was pushed to it and nobody asked
+	// for the merge again. The same checks may be green in Checks, which
+	// are the head's.
+	QueueFailed []Check
 }
 
 // NewPR is what CreatePR needs.

@@ -38,12 +38,29 @@ func Flaky(failed, flaky []string) bool {
 func CIMessage(pr int64, sha string, checks []FailedCheck) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "CI is red on your PR #%d, at %s. Fix what failed in your worktree, commit, and call finish again.\n", pr, sha)
+	writeChecks(&b, checks)
+	return b.String()
+}
+
+func writeChecks(b *strings.Builder, checks []FailedCheck) {
 	for _, c := range checks {
-		fmt.Fprintf(&b, "\n- %s failed: %s\n", c.Name, c.URL)
+		fmt.Fprintf(b, "\n- %s failed: %s\n", c.Name, c.URL)
 		if c.Log != "" {
-			fmt.Fprintf(&b, "  Its log ended:\n%s\n", c.Log)
+			fmt.Fprintf(b, "  Its log ended:\n%s\n", c.Log)
 		}
 	}
+}
+
+// QueueMessage tells a worker that the merge queue removed its PR: checks
+// that may pass on its branch failed on base with the branch merged in.
+// Only a push ends that, so a worker with nothing to fix must say so.
+func QueueMessage(pr int64, base string, checks []FailedCheck) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "The merge queue removed your PR #%d: the checks below failed on origin/%s with your branch merged in, "+
+		"whatever they say on the branch alone. In your worktree run `git fetch origin && git rebase origin/%s`, run what failed, "+
+		"fix it, commit, and call finish again. The PR is queued again only after a push. If nothing is wrong with your branch, "+
+		"ask instead of finishing unchanged.\n", pr, base, base)
+	writeChecks(&b, checks)
 	return b.String()
 }
 

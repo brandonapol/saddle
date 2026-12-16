@@ -40,6 +40,7 @@ type Forge struct {
 	logs     map[string]string
 	fail     map[string]error
 	seen     map[int64]string // the last head Heads reported, by PR
+	rejects  map[int64][]string
 	base     []forge.Check
 	rate     forge.Rate
 	ci       forge.CheckState
@@ -55,7 +56,7 @@ var _ forge.Forge = (*Forge)(nil)
 func New(s forge.Settings) *Forge {
 	return &Forge{settings: s, ci: forge.Pending, next: 1, prs: map[int64]*forge.PR{}, issues: map[int64]*forge.Issue{},
 		events: map[int64][]forge.LabelEvent{}, perms: map[string]forge.Permission{}, logs: map[string]string{},
-		fail: map[string]error{}, seen: map[int64]string{}}
+		fail: map[string]error{}, seen: map[int64]string{}, rejects: map[int64][]string{}}
 }
 
 // script runs a test's change under the lock.
@@ -85,6 +86,11 @@ func (f *Forge) SetCheck(n int64, name string, state forge.CheckState) {
 		pr.Checks[i].State = state
 	})
 }
+
+// FailInQueue makes these checks fail in the merge queue for a PR, whatever
+// they say on its head: the queue removes the PR each time it gets there.
+// With no checks the queue takes it again.
+func (f *Forge) FailInQueue(n int64, checks ...string) { f.script(func() { f.rejects[n] = checks }) }
 
 // SetMergeable makes a PR conflict with base, or stop conflicting.
 func (f *Forge) SetMergeable(n int64, m forge.Mergeable) { f.script(func() { f.prs[n].Mergeable = m }) }
@@ -164,7 +170,7 @@ func (f *Forge) newHead(pr *forge.PR, sha string) {
 	if sha == "" {
 		sha = fmt.Sprintf("%040x", f.runs)
 	}
-	pr.HeadSHA, pr.Checks = sha, nil
+	pr.HeadSHA, pr.Checks, pr.QueueFailed = sha, nil, nil
 	names := f.settings.RequiredChecks
 	if len(names) == 0 {
 		names = []string{"ci"}
@@ -210,7 +216,12 @@ func (f *Forge) settle() {
 				f.newHead(pr, sha)
 			}
 		}
-		if pr.AutoMerge && f.mergeable(pr) {
+		if failed := f.rejects[pr.Number]; pr.AutoMerge && f.mergeable(pr) && f.settings.MergeQueue && len(failed) > 0 {
+			pr.AutoMerge, pr.InQueue = false, false
+			for _, name := range failed {
+				pr.QueueFailed = append(pr.QueueFailed, forge.Check{Name: name, State: forge.Failed, Required: true})
+			}
+		} else if pr.AutoMerge && f.mergeable(pr) {
 			f.merge(pr)
 		}
 	}
@@ -264,7 +275,7 @@ func (f *Forge) OpenPRs(context.Context) ([]forge.PR, error) {
 }
 
 func clone(pr forge.PR) forge.PR {
-	pr.Labels, pr.Checks = slices.Clone(pr.Labels), slices.Clone(pr.Checks)
+	pr.Labels, pr.Checks, pr.QueueFailed = slices.Clone(pr.Labels), slices.Clone(pr.Checks), slices.Clone(pr.QueueFailed)
 	return pr
 }
 
@@ -317,7 +328,7 @@ func (f *Forge) EnableAutoMerge(_ context.Context, n int64, headSHA string, meth
 		case !s.MergeQueue && !slices.Contains(s.Methods, method):
 			return fmt.Errorf("PR #%d: the repo does not allow %s merges", n, method)
 		}
-		pr.AutoMerge, pr.InQueue = true, s.MergeQueue
+		pr.AutoMerge, pr.InQueue, pr.QueueFailed = true, s.MergeQueue, nil
 		return nil
 	}, headSHA, method)
 }

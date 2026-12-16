@@ -117,7 +117,12 @@ var _ Forge = (*GitHub)(nil)
 const (
 	checksQ = `statusCheckRollup{contexts(first:100){nodes{__typename ... on CheckRun{name status conclusion detailsUrl} ... on StatusContext{context state targetUrl}}}}`
 	prQ     = `number title body url state isDraft isInMergeQueue headRefName headRefOid baseRefName mergeable mergeStateStatus reviewDecision ` +
-		`autoMergeRequest{enabledAt} labels(first:50){nodes{name}} baseRef{branchProtectionRule{requiredStatusCheckContexts}} ` + checksQ
+		`autoMergeRequest{enabledAt} labels(first:50){nodes{name}} baseRef{branchProtectionRule{requiredStatusCheckContexts}} ` + checksQ + ` ` + queueQ
+	// queueQ is the last thing that happened to a PR among: it was queued,
+	// the queue removed it, and its head changed. A removal says why, and
+	// its commit is base with the PR merged in, where the queue's checks ran.
+	queueQ = `timelineItems(itemTypes:[ADDED_TO_MERGE_QUEUE_EVENT,REMOVED_FROM_MERGE_QUEUE_EVENT,HEAD_REF_FORCE_PUSHED_EVENT,PULL_REQUEST_COMMIT],last:1){nodes{` +
+		`... on RemovedFromMergeQueueEvent{reason beforeCommit{` + checksQ + `}}}}`
 	issueQ    = `number title body url state author{login} editor{login} labels(first:50){nodes{name}}`
 	timelineQ = `timelineItems(itemTypes:[LABELED_EVENT,UNLABELED_EVENT],last:100){nodes{__typename ` +
 		`... on LabeledEvent{createdAt actor{login} label{name}} ... on UnlabeledEvent{createdAt actor{login} label{name}}}}`
@@ -229,6 +234,25 @@ type prNode struct {
 	Labels                               names
 	BaseRef                              struct{ BranchProtectionRule *protection }
 	StatusCheckRollup                    *rollup
+	TimelineItems                        struct {
+		Nodes []struct {
+			Reason       string
+			BeforeCommit struct{ StatusCheckRollup *rollup }
+		}
+	}
+}
+
+// queueFailed is the checks a merge queue's rejection is about: the
+// required ones that failed on its commit, else every one that failed, else,
+// when the forge names none (a check that timed out), the queue itself.
+func queueFailed(ran []Check, url string) []Check {
+	failed := slices.DeleteFunc(slices.Clone(ran), func(c Check) bool { return c.State != Failed })
+	if required := slices.DeleteFunc(slices.Clone(failed), func(c Check) bool { return !c.Required }); len(required) > 0 {
+		return required
+	} else if len(failed) > 0 {
+		return failed
+	}
+	return []Check{{Name: "merge queue", State: Failed, URL: url}}
 }
 
 // pr turns a node into a PR. ruled is the checks base's rulesets require,
@@ -255,6 +279,10 @@ func (n prNode) pr(ruled []string) PR {
 		ruled = append(ruled, rule.RequiredStatusCheckContexts...)
 	}
 	p.Checks = n.StatusCheckRollup.checks(ruled)
+	// The rejection stands while the removal is the last of queueQ's events (#1072).
+	if last := n.TimelineItems.Nodes; len(last) == 1 && strings.EqualFold(last[0].Reason, "failed_checks") {
+		p.QueueFailed = queueFailed(last[0].BeforeCommit.StatusCheckRollup.checks(ruled), n.URL)
+	}
 	return p
 }
 
@@ -365,14 +393,15 @@ func (g *GitHub) CommentIssue(ctx context.Context, n int64, body string) error {
 
 var jobURL = regexp.MustCompile(`/actions/runs/\d+/job/(\d+)`)
 
-// job finds the Actions job behind a check on a PR. A check something else
-// reported has none.
+// job finds the Actions job behind a check on a PR: the one that failed in
+// the merge queue while its rejection stands, else the one on the PR's head.
+// A check something else reported has none.
 func (g *GitHub) job(ctx context.Context, n int64, check string) (string, error) {
 	pr, err := g.PR(ctx, n)
 	if err != nil {
 		return "", err
 	}
-	for _, c := range pr.Checks {
+	for _, c := range append(pr.QueueFailed, pr.Checks...) {
 		if m := jobURL.FindStringSubmatch(c.URL); c.Name == check && m != nil {
 			return m[1], nil
 		}

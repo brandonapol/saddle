@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -159,6 +160,36 @@ func TestPRReadsAMergedPR(t *testing.T) {
 }
 
 // Auth reads the token's scopes from the headers of one request.
+// #1072: the queue's checks run on base with the PR merged in, so a PR that
+// is green on its head can fail there. The rejection is read with the PR.
+func TestPRReadsAMergeQueueRejectionUntilSomethingHappensToThePR(t *testing.T) {
+	g, fake := newGH(t)
+	fake.files["pullRequest("] = "pr_rejected.json"
+	pr, err := g.PR(ctx, 4950)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state, _ := Counted(pr.Checks, nil, false); state != Passed || pr.InQueue || pr.AutoMerge {
+		t.Fatalf("PR = %+v; want it green on its head and out of the queue", pr)
+	}
+	// Only the required check that failed: test-backend-race failed too, and the queue does not wait for it.
+	if len(pr.QueueFailed) != 1 || pr.QueueFailed[0].Name != "check-migrations" || pr.QueueFailed[0].State != Failed {
+		t.Fatalf("QueueFailed = %+v; want check-migrations", pr.QueueFailed)
+	}
+	// The log is the merge queue's job, not the green one on the head.
+	if _, err := g.FailedCheckLog(ctx, 4950, "check-migrations", 100); err != nil || !slices.Contains(fake.calls[len(fake.calls)-1], "21") {
+		t.Errorf("calls = %q, err %v; want the log of job 21", fake.calls, err)
+	}
+	// A push, or a new request, is then the last event: the rejection is over.
+	fake.files["pullRequest("] = "pr_pushed_after_rejection.json"
+	if pr, err = g.PR(ctx, 4950); err != nil || pr.QueueFailed != nil {
+		t.Errorf("QueueFailed = %+v, err %v; want none after a push", pr.QueueFailed, err)
+	}
+	if got := queueFailed([]Check{{Name: "slow", State: Pending}}, "url"); len(got) != 1 || got[0].Name != "merge queue" || got[0].State != Failed {
+		t.Errorf("a rejection that names no failed check = %+v; want the queue itself", got)
+	}
+}
+
 func TestAuthReadsTheTokensScopes(t *testing.T) {
 	answer := func(out string, err error) Runner {
 		return func(_ context.Context, _ string, args ...string) ([]byte, error) {
