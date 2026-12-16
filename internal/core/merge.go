@@ -29,6 +29,7 @@ type ObservedPR struct {
 	HeadSHA     string
 	Checks      string   // the checks that count, rolled up: "passed", "pending" or "failed"
 	Failed      []string // the ones that failed
+	Rejected    bool     // the merge queue removed it for them: they failed on base with it merged in, not on its head
 	Conflicting bool
 	Behind      bool     // base has commits it lacks, and the repo requires it up to date
 	Review      bool     // it waits on a person: a review the repo requires, or it is a draft
@@ -85,6 +86,9 @@ func (o Observation) prActions() map[int64]Action {
 	running := func(i int) bool {
 		t, p := pairs[i].t, pairs[i].p
 		overlaps := slices.ContainsFunc(pairs[:i], func(older pair) bool {
+			if older.t.State == Blocked && older.t.Reason == "gave_up" {
+				return false // it merges when a person says so: nothing waits for that (#1072)
+			}
 			return slices.ContainsFunc(p.Files, func(file string) bool { return slices.Contains(older.p.Files, file) })
 		})
 		return t.State == PROpen && o.Automerge && !t.Held && !p.Review && !p.Conflicting && p.Checks != "failed" && !f.BaseRed && !overlaps

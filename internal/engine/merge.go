@@ -62,9 +62,15 @@ func (e *Engine) observeForge(ctx context.Context, _ core.Action) error {
 		}
 		for _, pr := range prs {
 			state, failed := forge.Counted(pr.Checks, names, all)
+			if len(pr.QueueFailed) > 0 { // the queue's answer is the newer one, and the head's checks did not see it coming
+				state, failed = forge.Failed, nil
+				for _, c := range pr.QueueFailed {
+					failed = append(failed, c.Name)
+				}
+			}
 			files, _ := e.repo().ChangedFiles(ctx, git.Worktree{Branch: pr.Head}) // none for a branch this checkout lacks
 			read.PRs = append(read.PRs, core.ObservedPR{Number: pr.Number, Branch: pr.Head, HeadSHA: pr.HeadSHA,
-				Checks: string(state), Failed: failed, Conflicting: pr.Mergeable == forge.Conflicting, Behind: pr.Behind,
+				Checks: string(state), Failed: failed, Rejected: len(pr.QueueFailed) > 0, Conflicting: pr.Mergeable == forge.Conflicting, Behind: pr.Behind,
 				Review:    pr.Draft || pr.Review == forge.ReviewRequired || pr.Review == forge.ChangesRequested,
 				AutoMerge: pr.AutoMerge, InQueue: pr.InQueue, Files: files, NeedsHuman: slices.Contains(pr.Labels, core.NeedsHuman)})
 		}

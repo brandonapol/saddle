@@ -9,6 +9,7 @@ import (
 
 	"github.com/brandonapol/saddle/internal/core"
 	"github.com/brandonapol/saddle/internal/git"
+	"github.com/brandonapol/saddle/internal/rules"
 	"github.com/brandonapol/saddle/internal/store"
 )
 
@@ -39,13 +40,20 @@ func (e *Engine) fix(ctx context.Context, t store.Task, pr core.ObservedPR, arg 
 			return msg, err
 		}
 		var checks []core.FailedCheck
-		for _, c := range now.Checks {
+		ran := now.Checks
+		if pr.Rejected {
+			what, ran = "the merge queue's checks "+strings.Join(pr.Failed, ", "), now.QueueFailed
+		}
+		for _, c := range ran {
 			if slices.Contains(pr.Failed, c.Name) {
 				log, _ := e.o.Forge.FailedCheckLog(ctx, pr.Number, c.Name, logTail) // none for a check the forge's CI did not run
 				checks = append(checks, core.FailedCheck{Name: c.Name, URL: c.URL, Log: log})
 			}
 		}
 		msg = store.Message{Kind: "ci", Dedup: "ci:" + pr.HeadSHA, Body: core.CIMessage(pr.Number, pr.HeadSHA, checks)}
+		if pr.Rejected {
+			msg.Dedup, msg.Body = "queue:"+pr.HeadSHA, core.QueueMessage(pr.Number, e.cfg().Repo.Base, checks)
+		}
 	} else {
 		// The forge says it conflicts. Which files is git's to say, when this checkout has the branch.
 		base, files, _ := e.repo().Conflicts(ctx, git.Worktree{Branch: t.Branch, Dir: t.Worktree})
@@ -73,7 +81,8 @@ func (e *Engine) fix(ctx context.Context, t store.Task, pr core.ObservedPR, arg 
 // rerunOnce reruns the failed checks of a PR when [ci] flaky names every
 // one of them and this head's were not rerun before. The head is recorded
 // first: a rerun the forge refuses is not tried again, and the failure is
-// then the task's.
+// then the task's. Checks that failed in the merge queue rerun when the PR
+// is queued again, so for them the merge is asked for once more.
 func (e *Engine) rerunOnce(ctx context.Context, pr core.ObservedPR) (first bool, err error) {
 	if !core.Flaky(pr.Failed, e.cfg().CI.Flaky) {
 		return false, nil
@@ -92,6 +101,13 @@ func (e *Engine) rerunOnce(ctx context.Context, pr core.ObservedPR) (first bool,
 		return false, err
 	}
 	defer e.forgeChanged()
+	if pr.Rejected {
+		rs, err := e.rules(ctx)
+		if err == nil {
+			err = e.o.Forge.EnableAutoMerge(ctx, pr.Number, pr.HeadSHA, rules.MergeMethod(rs))
+		}
+		return err == nil, nil
+	}
 	for _, name := range pr.Failed {
 		if err := e.o.Forge.RerunCheck(ctx, pr.Number, name); err != nil {
 			return false, nil // it cannot be rerun: the task's to fix

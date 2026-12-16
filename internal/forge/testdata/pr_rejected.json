@@ -1,0 +1,94 @@
+{
+ "data": {
+  "rateLimit": {
+   "limit": 5000,
+   "remaining": 4900,
+   "resetAt": "2026-12-16T13:10:35Z"
+  },
+  "repository": {
+   "pullRequest": {
+    "number": 4950,
+    "title": "feat: bookmarks",
+    "body": "",
+    "url": "https://github.com/o/r/pull/4950",
+    "state": "OPEN",
+    "isDraft": false,
+    "isInMergeQueue": false,
+    "headRefName": "saddle/t198",
+    "headRefOid": "e0d75c068f8a078ddb12dd500d26d0e35251caba",
+    "baseRefName": "main",
+    "mergeable": "MERGEABLE",
+    "mergeStateStatus": "CLEAN",
+    "reviewDecision": null,
+    "autoMergeRequest": null,
+    "labels": {
+     "nodes": []
+    },
+    "baseRef": {
+     "branchProtectionRule": {
+      "requiredStatusCheckContexts": [
+       "check-migrations",
+       "test-backend"
+      ]
+     }
+    },
+    "statusCheckRollup": {
+     "contexts": {
+      "nodes": [
+       {
+        "__typename": "CheckRun",
+        "name": "check-migrations",
+        "status": "COMPLETED",
+        "conclusion": "SUCCESS",
+        "detailsUrl": "https://github.com/o/r/actions/runs/1/job/11"
+       },
+       {
+        "__typename": "CheckRun",
+        "name": "test-backend",
+        "status": "COMPLETED",
+        "conclusion": "SUCCESS",
+        "detailsUrl": "https://github.com/o/r/actions/runs/1/job/12"
+       }
+      ]
+     }
+    },
+    "timelineItems": {
+     "nodes": [
+      {
+       "reason": "failed_checks",
+       "beforeCommit": {
+        "statusCheckRollup": {
+         "contexts": {
+          "nodes": [
+           {
+            "__typename": "CheckRun",
+            "name": "check-migrations",
+            "status": "COMPLETED",
+            "conclusion": "FAILURE",
+            "detailsUrl": "https://github.com/o/r/actions/runs/1/job/21"
+           },
+           {
+            "__typename": "CheckRun",
+            "name": "test-backend",
+            "status": "COMPLETED",
+            "conclusion": "SUCCESS",
+            "detailsUrl": "https://github.com/o/r/actions/runs/1/job/22"
+           },
+           {
+            "__typename": "CheckRun",
+            "name": "test-backend-race",
+            "status": "COMPLETED",
+            "conclusion": "FAILURE",
+            "detailsUrl": "https://github.com/o/r/actions/runs/1/job/23"
+           }
+          ]
+         }
+        }
+       }
+      }
+     ]
+    }
+   }
+  }
+ }
+}

@@ -767,8 +767,14 @@ query, with base's own checks and, from git, the files each branch changed
   merges or goes red. Updating one at a time avoids re-running CI on every
   PR each time main moves. With a merge queue the forge does this and
   saddle does nothing.
+- **The merge queue removed it for failed checks**: `working: ci`, as for
+  a red check, with the checks that failed on base with the PR merged in and
+  the end of their logs. They may be green on the PR's own head, which was
+  tested against an older base. The rejection stands until something is
+  pushed to the PR or someone queues it again, and saddle asks for no merge
+  while it does. GitHub only: a GitLab merge train's removal is not read.
 - **Its files overlap an older open saddle PR**: no merge is asked for
-  until the older one has merged or closed.
+  until the older one has merged or closed, or its task gave up.
 
 Which checks count is `[ci] required`: the names it lists (one that has
 not reported yet is pending), else the checks the forge requires, from
@@ -786,6 +792,8 @@ of three ways:
   is open, with the PR's head and `rules.MergeMethod`. The forge holds the
   PR until its rules are met.
 - **A merge queue**: the same request queues the PR. Saddle updates nothing.
+  A PR the queue removed for failed checks is not queued again until it
+  changes, except once per head when `[ci] flaky` names every failed check.
 - **Base requires no checks** (and `[ci] required` is not `"forge"`):
   auto-merge would merge at once, before CI ran. Saddle waits until every
   check that counts has passed on two reads in a row (one read can fall
