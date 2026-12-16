@@ -7,9 +7,9 @@ body:
   - type: markdown
     attributes:
       value: |
-        **If this can be exploited** to read another task's worktree, push code, leak a token, or escape a claim, stop. File a [private security advisory](https://github.com/brandonapol/saddle/security/advisories/new) instead. Do not paste a proof of concept here.
+        **If this can be exploited** to read another task's worktree, push code, leak a token, or escape a worktree, stop. File a [private security advisory](https://github.com/brandonapol/saddle/security/advisories/new) instead. Do not paste a proof of concept here.
 
-        This form is for hardening, defense in depth, and concerns that are not exploitable on their own. Hooks fail open by design; a change to that is a feature, and it belongs in the description.
+        This form is for hardening, defense in depth, and concerns that are not exploitable on their own.
   - type: dropdown
     id: severity
     attributes:
@@ -24,7 +24,7 @@ body:
     id: difficulty
     attributes:
       label: Difficulty
-      description: hard if the fix changes what a hook, claim, or the train is allowed to do; mechanical for a pin or a dependency bump.
+      description: hard if the fix changes what a turn, driver sandbox, or publishing is allowed to do; mechanical for a pin or a dependency bump.
       options:
         - hard
         - standard
@@ -35,7 +35,7 @@ body:
     id: needs
     attributes:
       label: Needs
-      description: Optional capabilities the work needs beyond code, comma-separated (review, long-context, image-gen, web-research, plugin-host, hooks-required). Leave empty for none.
+      description: Optional capabilities the work needs beyond code, comma-separated (review, long-context, image-gen, web-research, plugin-host). Leave empty for none.
   - type: textarea
     id: why-difficulty
     attributes:
@@ -48,9 +48,9 @@ body:
       label: Area
       multiple: true
       options:
-        - Scheduling / Touches (area:coord)
-        - Merge train / push (area:merge)
-        - Orchestrator allowlist (area:runner)
+        - Scheduling / Touches (area:dispatch)
+        - Forge / publishing / merge (area:merge)
+        - Turn sandbox / drivers (area:runner)
         - Config / state store (area:core)
         - Dependencies
         - CI / supply chain
@@ -68,7 +68,7 @@ body:
     id: suggested-fix
     attributes:
       label: Suggested fix
-      description: The mitigation, and what must keep working (fail-open hooks, `saddle publish` as the only push path, orchestrator denylist).
+      description: The mitigation, and what must keep working (no direct push from turns, worktree isolation, orchestrator writes no repo files).
   - type: input
     id: version
     attributes:

@@ -35,7 +35,6 @@ body:
         - area:planner
         - area:dispatch
         - area:tui
-        - area:narrator
         - plugin
         - documentation
         - Not sure

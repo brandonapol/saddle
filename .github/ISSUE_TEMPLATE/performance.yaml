@@ -24,7 +24,7 @@ body:
     id: needs
     attributes:
       label: Needs
-      description: Optional capabilities the work needs beyond code, comma-separated (review, long-context, image-gen, web-research, plugin-host, hooks-required). Leave empty for none.
+      description: Optional capabilities the work needs beyond code, comma-separated (review, long-context, image-gen, web-research, plugin-host). Leave empty for none.
   - type: textarea
     id: why-difficulty
     attributes:
@@ -44,7 +44,6 @@ body:
         - area:planner
         - area:dispatch
         - area:tui
-        - area:narrator
         - plugin
     validations:
       required: true
@@ -55,11 +54,11 @@ body:
       multiple: true
       options:
         - Slow command
-        - Hook or MCP latency
+        - MCP or store latency
         - High CPU
         - High memory
         - Too many model tokens
-        - Train or rebase time
+        - Tick, forge or rebase time
         - TUI jank
     validations:
       required: true
@@ -86,12 +85,12 @@ body:
     validations:
       required: true
   - type: textarea
-    id: claims
+    id: touches
     attributes:
-      label: Claims
-      description: Path globs this ticket will change, one per line. Saddle reads them as the ticket's `Touches`: two tasks whose globs overlap do not run at the same time. Leave empty if you cannot tell. See docs/GLOSSARY.md.
+      label: Touches
+      description: Path globs this ticket will change, one per line. Two tasks whose `Touches` overlap do not run at the same time. Leave empty if you cannot tell. See docs/GLOSSARY.md.
       placeholder: |
-        internal/autopilot/**
+        internal/engine/**
         docs/GLOSSARY.md
   - type: textarea
     id: acceptance
@@ -99,7 +98,7 @@ body:
       label: Acceptance
       description: The number that counts as fixed, and the test or bench that locks it.
       placeholder: |
-        - Hook stays under 5ms on a light command.
+        - Snapshot read stays within the render budget.
         - A unit test locks the budget.
         - `make check` passes.
     validations:

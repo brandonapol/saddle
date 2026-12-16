@@ -149,8 +149,8 @@ func TestDoctorOnAHealthyMachine(t *testing.T) {
 	before := state()
 	checks := m.doctor(t, 0)
 	for name, c := range checks {
-		if (c.Status == "ok") == (name == "required checks") || (name == "provider grok") != strings.Contains(c.Detail, "not verified: saddle will not route to it unless named") {
-			t.Errorf("%s is %+v; want everything ok but required checks, and only grok not verified", name, c)
+		if (c.Status == "ok") == (name == "required checks") || strings.Contains(c.Detail, "not verified") {
+			t.Errorf("%s is %+v; want everything ok and verified bar required checks", name, c)
 		}
 	}
 	if c := checks["required checks"]; len(checks) != 17 || c.Status != "warn" ||
@@ -270,7 +270,7 @@ func TestDoctorPutsASignedOutProviderOutAndBringsItBack(t *testing.T) {
 	if c := checks["provider codex"]; c.Status != "warn" || c.Detail != "out: not signed in: run codex login" || c.Fix == "" {
 		t.Errorf("codex is %+v", c)
 	}
-	if c := checks["provider grok"]; c.Status != "ok" || !strings.Contains(c.Detail, "not verified") || !strings.Contains(c.Detail, "not found") {
+	if c := checks["provider grok"]; c.Status != "warn" || !strings.Contains(c.Detail, "not found") {
 		t.Errorf("grok is %+v", c)
 	}
 	snap := m.snap(t)

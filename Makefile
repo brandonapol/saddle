@@ -29,6 +29,7 @@ GO_LDFLAGS := -ldflags "-X main.version=$(VERSION)"
 
 GOLANGCI_LINT_VERSION ?= v2.14.0
 GOVULNCHECK_VERSION   ?= v1.8.0
+GO_TOOLCHAIN          := go$(shell awk '/^go /{print $$2}' go.mod)+auto
 
 # go test's -timeout for each package's test binary.
 TEST_TIMEOUT := $(or $(TEST_TIMEOUT),20m)
@@ -40,12 +41,12 @@ setup: setup/golangci-lint setup/govulncheck ## Install the dev tools make check
 	@echo "Setup done. Next: make install"
 
 .PHONY: setup/golangci-lint
-setup/golangci-lint: ## Install golangci-lint (pinned via GOLANGCI_LINT_VERSION), built with your Go
-	$(GO) install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
+setup/golangci-lint: ## Install golangci-lint (pinned via GOLANGCI_LINT_VERSION), built with go.mod's Go
+	GOTOOLCHAIN=$(GO_TOOLCHAIN) $(GO) install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
 
 .PHONY: setup/govulncheck
 setup/govulncheck: ## Install govulncheck (pinned via GOVULNCHECK_VERSION)
-	$(GO) install golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION)
+	GOTOOLCHAIN=$(GO_TOOLCHAIN) $(GO) install golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION)
 
 ##@ Development
 

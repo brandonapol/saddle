@@ -25,13 +25,13 @@ body:
     id: needs
     attributes:
       label: Needs
-      description: Optional capabilities the work needs beyond code, comma-separated (review, long-context, image-gen, web-research, plugin-host, hooks-required). Leave empty for none.
+      description: Optional capabilities the work needs beyond code, comma-separated (review, long-context, image-gen, web-research, plugin-host). Leave empty for none.
   - type: textarea
     id: why-difficulty
     attributes:
       label: Why this difficulty
       description: One or two sentences. This is the line after "Difficulty" the orchestrator reads.
-      placeholder: The repro is known and the fix is local to the tmux session-name sanitizer.
+      placeholder: The repro is known and the fix is local to worktree cleanup in internal/engine.
     validations:
       required: true
   - type: dropdown
@@ -48,23 +48,22 @@ body:
         - area:planner
         - area:dispatch
         - area:tui
-        - area:narrator
         - plugin
         - documentation
     validations:
       required: true
   - type: dropdown
-    id: harness
+    id: provider
     attributes:
-      label: Harness
-      description: Which agent runtime showed it. Pick "Not agent-specific" for train, config, or CLI bugs.
+      label: Provider
+      description: Which provider CLI showed it. Pick "Not provider-specific" for engine, forge, config, or CLI bugs.
       options:
         - Claude Code
         - Grok
         - Codex
         - Antigravity
-        - Plugin session (this Claude Code is the orchestrator)
-        - Not agent-specific
+        - Own session (saddle connect)
+        - Not provider-specific
     validations:
       required: true
   - type: textarea
@@ -80,9 +79,9 @@ body:
       label: Steps to reproduce
       description: Commands, in order. A failing test is better than a narrative.
       placeholder: |
-        1. Repo directory name contains a dot.
-        2. saddle up
-        3. Spawn a second task.
+        1. saddle init
+        2. saddle spawn "fix test"
+        3. saddle status
     validations:
       required: true
   - type: input
@@ -97,7 +96,7 @@ body:
     id: logs
     attributes:
       label: Logs
-      description: The error, the notice, or the relevant pane. Pasted as-is.
+      description: The error, attempt log, or `saddle status` output. Pasted as-is.
       render: shell
   - type: textarea
     id: fix
@@ -113,12 +112,12 @@ body:
         - label: Blocks publishing, merging or a running task
         - label: Workaround exists (describe it above)
   - type: textarea
-    id: claims
+    id: touches
     attributes:
-      label: Claims
-      description: Path globs this ticket will change, one per line. Saddle reads them as the ticket's `Touches`: two tasks whose globs overlap do not run at the same time. Leave empty if you cannot tell. See docs/GLOSSARY.md.
+      label: Touches
+      description: Path globs this ticket will change, one per line. Two tasks whose `Touches` overlap do not run at the same time. Leave empty if you cannot tell. See docs/GLOSSARY.md.
       placeholder: |
-        internal/autopilot/**
+        internal/engine/**
         docs/GLOSSARY.md
   - type: textarea
     id: acceptance
@@ -126,7 +125,7 @@ body:
       label: Acceptance
       description: How we know it is fixed. A regression test, written failing first, belongs here.
       placeholder: |
-        - A config test that a repo root ending in `autobutler.org` yields a session name with no `.` or `:`.
+        - A regression test in `internal/engine` written failing first.
         - `make check` passes.
     validations:
       required: true
