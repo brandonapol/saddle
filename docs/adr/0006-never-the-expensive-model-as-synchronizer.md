@@ -5,6 +5,23 @@
 - Issue: #1 (foundation epic), #25 (serial train), #26 (rename map). Related:
   #779, #805
 
+## As it stands in v2
+
+The rule holds: models write code, and synchronization is deterministic code
+plus the forge, never a model merging or rebasing branches. Under
+[ADR 0013](0013-saddle-v2.md):
+
+1. Each task runs in its own worktree and branch cut from base, and the
+   scheduler keeps overlapping tasks apart by their declared `Touches`.
+2. The forge merges. A conflict or red CI goes back to the same task's worker
+   to fix in place on its own branch, never to the orchestrator or a separate
+   merger model.
+3. The only cheap-model call is Jev triage (`internal/triage`), which advises
+   whether a worker's question is for `owner` or `orchestrator`. Without a
+   key, or on failure, nothing changes.
+
+Stop at `## Context` for v2: the sections below describe v1 (`v0.1.0`).
+
 ## Context
 
 Running several agents on one repo needs a lot of coordination: who may write

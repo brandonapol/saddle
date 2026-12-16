@@ -1,6 +1,10 @@
 # ADR 0004: Reconcile saddle's state against GitHub; no failure latches
 
-- Status: Proposed
+- Status: Superseded by [ADR 0013](0013-saddle-v2.md), which keeps its two
+  principles (the forge is the source of truth, read every tick, and failed
+  actions retry with backoff instead of latching; every blocked state has a
+  self-service exit) without prgraph, stacked PRs or the integration branch.
+  Was: Proposed
 - Issue: #820 (this decision). Implementation: #822–#836, in order.
 - Relates to: #779 (prgraph engine), #819 and ADR 0003 (landed means on main), #804 (headless workers), #805 (glossary and ADRs), the 2026-11-05 audit #763–#805.
 

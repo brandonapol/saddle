@@ -1,10 +1,12 @@
 # ADR 0013: Saddle v2 is one engine over SQLite, headless turns, and the forge as the merger
 
 - Status: Accepted (the owner's decision to cut over, #986)
-- Issue: #955. Supersedes ADR 0005, ADR 0009, ADR 0010 and ADR 0012, and
-  with 0012 what it had superseded (ADR 0003, 0007, 0008, 0011). Bends ADR 0005. Accepts ADR 0010 in a
-  stronger form. Builds on ADR 0012 and removes its `after` stacking.
-  Keeps ADR 0001, 0002, 0004 and 0006.
+- Issue: #955. Supersedes ADR 0002, ADR 0004, ADR 0005, ADR 0009, ADR 0010
+  and ADR 0012, and with 0012 what it had superseded (ADR 0003, 0007, 0008,
+  0011). Carries forward the principles of 0002 (any provider in either role)
+  and 0004 (reconcile against the forge; no failure latches), bends 0005,
+  accepts 0010 in a stronger form, and removes 0012's `after` stacking.
+  Keeps ADR 0001 and ADR 0006.
 
 ## Context
 
@@ -30,8 +32,9 @@ cutover, #986).
    applies idempotent actions. No process talks to it: every command, MCP
    server and the TUI read and write SQLite, and the engine notices.
 4. Agents run as headless turns, one process per turn, on a single driver
-   contract for claude, codex and grok. A worker ends by calling the
-   `finish` or `ask` MCP tool. Saddle reads no screen and runs no hooks.
+   contract for claude, codex, grok and antigravity (#1066). A worker ends by
+   calling the `finish` or `ask` MCP tool. Saddle reads no screen and runs no
+   hooks.
 5. The orchestrator is an agent like any other and is disposable: every
    turn starts from a digest of the database.
 6. Every branch is cut from main and every PR targets main. `after` means
@@ -66,7 +69,8 @@ cutover, #986).
   agent fixes the conflict.
 - A human can't type into a running worker. They message it or `attach`.
 - Narrator, forecast, sentinel, planner view, runq, SRE mode, remote
-  control, SSO, GitLab, and the gemini and opencode adapters are not in 2.0.
+  control, SSO, and the gemini and opencode drivers are not in 2.0. (GitLab
+  returned in #1040, and antigravity joined in #1066.)
 - v1 keeps shipping from the repo root until v2, in `v2/`, can build itself.
   (Done in #986: the rewrite is the repo, it ships as v0.2.0, and v1 is the
   tag `v0.1.0`. "v2" stays the name of this design.)

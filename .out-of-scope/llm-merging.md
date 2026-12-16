@@ -15,8 +15,8 @@ test. A model that merges also has to understand both sides of every
 conflict, which the agent that wrote one side already does.
 
 ## What saddle does instead
-The serial merge train, rename map, structural merge and regenerated derived
-files, then the producing agent, then the owner (ADR 0008). Repairs are
-worker tasks that write code on their own branch and land through the train
-like any other task. See
-[ADR 0006](../docs/adr/0006-never-the-expensive-model-as-synchronizer.md).
+The forge merges. Overlapping tasks are kept apart at schedule time by
+`Touches`, and any conflict or red CI goes back to the same task's worker to
+fix in place on its branch, with tests. See
+[ADR 0006](../docs/adr/0006-never-the-expensive-model-as-synchronizer.md) and
+[ADR 0013](../docs/adr/0013-saddle-v2.md).

@@ -21,7 +21,7 @@ patches (#751, #836, #912, #913, #915, #916, #919, #920, #922) that never
 stopped the drift.
 
 ## What saddle does instead
-Each task branches off main (or a declared `after` task's branch), opens
-one PR, fixes its conflicts and red CI on that same branch, and a plain
-queue merges green PRs into main one at a time. See
-[ADR 0012](../docs/adr/0012-branches-are-the-truth.md).
+Every task branches off base (`main`) and opens one PR targeting base. `after`
+waits for the other task to merge rather than stacking, conflicts and red CI
+are fixed in place on the task's branch, and the forge merges. See
+[ADR 0013](../docs/adr/0013-saddle-v2.md).
