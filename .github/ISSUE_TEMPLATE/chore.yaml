@@ -9,7 +9,7 @@ body:
       value: |
         Internal work that keeps saddle healthy. If behavior changes, use Bug or Feature instead.
 
-        Most chores are mechanical. Use hard only when the cleanup can change a guarantee (claim enforcement, what the train will replay, what a hook fails open on).
+        Most chores are mechanical. Use hard only when the cleanup can change a guarantee (task transitions, what publishing validates, what the store writes).
   - type: dropdown
     id: difficulty
     attributes:
@@ -24,7 +24,7 @@ body:
     id: needs
     attributes:
       label: Needs
-      description: Optional capabilities the work needs beyond code, comma-separated (review, long-context, image-gen, web-research, plugin-host, hooks-required). Leave empty for none.
+      description: Optional capabilities the work needs beyond code, comma-separated (review, long-context, image-gen, web-research, plugin-host). Leave empty for none.
   - type: textarea
     id: why-difficulty
     attributes:
@@ -57,7 +57,6 @@ body:
         - area:planner
         - area:dispatch
         - area:tui
-        - area:narrator
         - plugin
         - documentation
         - CI / workflows
@@ -76,12 +75,12 @@ body:
       label: Why now?
       description: Blocking a task, routine hygiene, or a supply-chain concern. Optional.
   - type: textarea
-    id: claims
+    id: touches
     attributes:
-      label: Claims
-      description: Path globs this ticket will change, one per line. Saddle reads them as the ticket's `Touches`: two tasks whose globs overlap do not run at the same time. Leave empty if you cannot tell. See docs/GLOSSARY.md.
+      label: Touches
+      description: Path globs this ticket will change, one per line. Two tasks whose `Touches` overlap do not run at the same time. Leave empty if you cannot tell. See docs/GLOSSARY.md.
       placeholder: |
-        internal/autopilot/**
+        internal/engine/**
         docs/GLOSSARY.md
   - type: textarea
     id: acceptance

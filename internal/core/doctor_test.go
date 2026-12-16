@@ -104,7 +104,7 @@ func TestWhatIsNotAProblem(t *testing.T) {
 	f.Automerge, f.RepoAutoMerge = false, false // automerge is off: the repo's setting does not matter
 	f.SignedCommits, f.Signing = true, true
 	f.ScopesKnown, f.Scopes = false, nil // a fine-grained token
-	// grok is not verified (#1000): it is listed as such and never fails.
+	// An unverified provider ([providers.<name>] verified = false) is listed as such and never fails.
 	f.Providers = append(f.Providers, ProviderFacts{Name: "grok", Detail: "not signed in: run grok login"})
 	checks := all(f)
 	for _, c := range checks {

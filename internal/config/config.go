@@ -119,7 +119,7 @@ type (
 		Budget       float64       `toml:"budget"`       // dollars of usage one quota period allows; 0 = unset
 		Capabilities []string      `toml:"capabilities"` // what a ticket's Needs is matched against
 		Args         []string      `toml:"args"`         // extra arguments for its CLI
-		Verified     bool          `toml:"verified"`     // proven to work; false for grok until #1000
+		Verified     bool          `toml:"verified"`     // false = route here only when a task names this provider
 		Price        Price         `toml:"price"`
 	}
 	// Price is dollars per million tokens, for a CLI that reports no cost.
@@ -193,7 +193,7 @@ func parse(text string) (Config, error) {
 			p.Window = 5 * time.Hour
 		}
 		if !md.IsDefined("providers", name, "verified") {
-			p.Verified = name != "grok"
+			p.Verified = true
 		}
 		if name == "claude" && !md.IsDefined("providers", name, "args") {
 			p.Args = []string{"--strict-mcp-config"} // the owner's own MCP servers stay out of saddle's turns

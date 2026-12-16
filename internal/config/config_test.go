@@ -21,8 +21,7 @@ func load(t *testing.T, text string) (Config, error) {
 
 func defaults() Config {
 	provider := Provider{Window: 5 * time.Hour, Verified: true}
-	grok, claude := provider, provider
-	grok.Verified = false
+	claude := provider
 	claude.Args = []string{"--strict-mcp-config"}
 	return Config{
 		Repo:      Repo{Base: "main"},
@@ -33,7 +32,7 @@ func defaults() Config {
 		Tickets:   Tickets{Label: "saddle:ready"},
 		Infinite:  Infinite{Every: 15 * time.Minute},
 		Questions: Questions{EscalateAfter: 10 * time.Minute},
-		Providers: map[string]Provider{"antigravity": provider, "claude": claude, "codex": provider, "grok": grok},
+		Providers: map[string]Provider{"antigravity": provider, "claude": claude, "codex": provider, "grok": provider},
 	}
 }
 
@@ -155,7 +154,7 @@ label = "go"
 [questions]
 escalate_after = "90s"
 [providers.grok]
-verified = true
+verified = false
 [providers.local]
 window = "24h"
 args = ["-q"]
@@ -174,7 +173,7 @@ in = 1.5
 	want.Forge = Forge{CLI: "none", Interval: time.Minute}
 	want.Tickets.Label = "go"
 	want.Questions.EscalateAfter = 90 * time.Second
-	want.Providers["grok"] = Provider{Window: 5 * time.Hour, Verified: true}
+	want.Providers["grok"] = Provider{Window: 5 * time.Hour, Verified: false}
 	want.Providers["local"] = Provider{Window: 24 * time.Hour, Args: []string{"-q"}, Verified: true}
 	want.Providers["codex"] = Provider{Window: 5 * time.Hour, Verified: true, Price: Price{In: 1.5}}
 	if !reflect.DeepEqual(got, want) {

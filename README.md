@@ -192,9 +192,6 @@ Words that changed meaning or went away are listed at the end of
   waits for it to merge.
 - **Git hosts other than GitHub and GitLab.** Each is one more
   implementation of the forge interface (ADR 0001).
-- **Grok, until verified.** The driver is in, but it has not been checked
-  against a signed-in CLI (#1000), so saddle does not route to it unless a
-  task names it.
 - **v1's machinery**: tmux workers and screen reading, hooks and path or
   symbol claims, saddle's own merge train and rebases, the state files
   beside the database, the narrator, forecast, sentinel, planner, `saddle
