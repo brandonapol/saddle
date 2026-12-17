@@ -17,6 +17,7 @@ import (
 
 	"github.com/brandonapol/saddle/internal/core"
 	"github.com/brandonapol/saddle/internal/driver"
+	_ "github.com/brandonapol/saddle/internal/driver/codex" // a spawn may name it
 	"github.com/brandonapol/saddle/internal/driver/fake"
 	"github.com/brandonapol/saddle/internal/store"
 	"github.com/brandonapol/saddle/internal/turn"
@@ -325,6 +326,7 @@ func TestSpawnFromAPrompt(t *testing.T) {
 	w.refused(w.orch, "spawn", Args{"prompt": "do it", "ticket": "12"}, "not both")
 	w.refused(w.orch, "spawn", Args{"prompt": "do it"}, "needs a title")
 	w.refused(w.orch, "spawn", Args{"prompt": "do it", "title": "It", "difficulty": "easy"}, "hard, standard or mechanical")
+	w.refused(w.orch, "spawn", Args{"prompt": "do it", "title": "It", "provider": "agy"}, `no provider "agy"`) // the CLI's name, not the provider's
 	w.refused(w.orch, "spawn", Args{"prompt": "do it", "title": "It", "after": []any{"t99"}}, "t99")
 	w.refused(w.orch, "spawn", Args{"prompt": "do it", "title": "It", "after": []any{"soon"}}, "not a task")
 

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/brandonapol/saddle/internal/core"
+	"github.com/brandonapol/saddle/internal/driver"
 	"github.com/brandonapol/saddle/internal/mcp"
 	"github.com/brandonapol/saddle/internal/store"
 	"github.com/brandonapol/saddle/internal/tickets"
@@ -120,6 +121,9 @@ func (e *Engine) autopilot(ctx context.Context, _ core.Action) error {
 	}
 	for _, k := range spawn {
 		args := mcp.Args{"ticket": k.ID, "provider": k.Provider, "after": k.After}
+		if _, ok := driver.ByName(k.Provider); !ok {
+			delete(args, "provider") // a ticket that pins a provider saddle does not have is routed like any other
+		}
 		if _, err := mcp.Do(ctx, e.s, mcp.Caller{Role: "autopilot"}, "spawn", args); err != nil {
 			return err
 		}
