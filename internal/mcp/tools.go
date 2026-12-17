@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/brandonapol/saddle/internal/core"
+	"github.com/brandonapol/saddle/internal/driver"
 	"github.com/brandonapol/saddle/internal/store"
 )
 
@@ -269,6 +270,9 @@ func spawn(x *store.Tx, q *call) (r Result, err error) {
 		Touches: a.list("touches"), Difficulty: a.str("difficulty"), Provider: a.str("provider"), Model: a.str("model")}
 	if (t.Ticket == "") == (t.Prompt == "") || !slices.Contains([]string{"", "hard", "standard", "mechanical"}, t.Difficulty) {
 		return r, errors.New("spawn needs a ticket or a prompt, not both, and a difficulty, if it has one, of hard, standard or mechanical")
+	}
+	if _, ok := driver.ByName(t.Provider); t.Provider != "" && !ok { // a turn for it could only crash
+		return r, fmt.Errorf("no provider %q: the providers are %s", t.Provider, strings.Join(driver.Names(), ", "))
 	}
 	for _, ref := range a.list("after") {
 		id, err := taskID(ref)
