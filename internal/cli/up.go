@@ -26,12 +26,7 @@ func screen(s *store.Store, dir, build string) (tui.Config, error) {
 	if err != nil {
 		return tui.Config{}, err
 	}
-	theme := tui.NewTheme(tui.Dark)
-	if os.Getenv("NO_COLOR") != "" {
-		theme = tui.Plain()
-	} else if os.Getenv("SADDLE_THEME") == "light" {
-		theme = tui.NewTheme(tui.Light)
-	}
+	theme := themeFromEnv()
 	quotas := map[string]core.Quota{}
 	for name, p := range c.Providers {
 		quotas[name] = core.Quota{Period: p.Window, Budget: p.Budget, Price: core.Price(p.Price)}
@@ -63,4 +58,15 @@ func screen(s *store.Store, dir, build string) (tui.Config, error) {
 			return r.Summary, err
 		},
 	}, nil
+}
+
+// themeFromEnv is the TUI's theme: NO_COLOR draws without colour and
+// SADDLE_THEME=light with the light palette.
+func themeFromEnv() *tui.Theme {
+	if os.Getenv("NO_COLOR") != "" {
+		return tui.Plain()
+	} else if os.Getenv("SADDLE_THEME") == "light" {
+		return tui.NewTheme(tui.Light)
+	}
+	return tui.NewTheme(tui.Dark)
 }

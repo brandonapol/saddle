@@ -37,3 +37,29 @@ func TestInitKeepsWhatIsThere(t *testing.T) {
 		t.Error("init made a .git directory")
 	}
 }
+
+func TestWriteConfigReplacesWholeAndRefusesAFileThatChanged(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.toml")
+	if err := WriteConfig(dir, "", "[limits]\nworkers = 2\n"); err != nil {
+		t.Fatalf("a missing file is old = \"\": %v", err)
+	}
+	if err := WriteConfig(dir, "[limits]\nworkers = 2\n", "[limits]\nworkers = 3\n"); err != nil {
+		t.Fatal(err)
+	}
+	if text, _ := os.ReadFile(path); string(text) != "[limits]\nworkers = 3\n" {
+		t.Errorf("config.toml is %q", text)
+	}
+	if fi, _ := os.Stat(path); fi.Mode().Perm() != 0o600 {
+		t.Errorf("mode %v, want 0600", fi.Mode().Perm())
+	}
+	if err := WriteConfig(dir, "[limits]\nworkers = 2\n", "[limits]\nworkers = 9\n"); err == nil {
+		t.Error("wrote over a file that changed since it was read")
+	}
+	if text, _ := os.ReadFile(path); string(text) != "[limits]\nworkers = 3\n" {
+		t.Errorf("a refused write changed the file: %q", text)
+	}
+	if left, _ := filepath.Glob(filepath.Join(dir, "*.tmp*")); len(left) > 0 {
+		t.Errorf("left temp files: %v", left)
+	}
+}

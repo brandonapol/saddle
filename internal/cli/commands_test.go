@@ -69,7 +69,7 @@ func task(t *testing.T, s *store.Store, id int64) (task store.Task) {
 // The golden list of commands. Each has one line of help and one example,
 // answers --help, and is a word of the glossary.
 func TestEveryCommandHasHelpAnExampleAndAGlossaryEntry(t *testing.T) {
-	want := strings.Fields("acp answer attach auth connect doctor down engine hold init kill logs loop mcp message mode release retry spawn states status turn up usage version")
+	want := strings.Fields("acp answer attach auth config connect doctor down engine hold init kill logs loop mcp message mode release retry spawn states status turn up usage version")
 	var got []string
 	glossary, err := os.ReadFile("../../docs/GLOSSARY.md")
 	if err != nil {

@@ -303,6 +303,21 @@ func TestUpdateLoopDoesNoIO(t *testing.T) {
 	}
 }
 
+// TestConfigEditorDoesNoIO: `saddle config`'s editor reads and writes
+// nothing from its update loop; its Save runs in a Cmd.
+func TestConfigEditorDoesNoIO(t *testing.T) {
+	dirs := append([]string{"configedit"}, slices.DeleteFunc(tuiDirs(t, "."), func(d string) bool { return d == "configedit" })...)
+	findings, reached := loopFindings(t, "Model", dirs)
+	for _, f := range findings {
+		t.Errorf("%s: the editor's update loop does no I/O; save in a Cmd", f)
+	}
+	for _, want := range []string{"configedit.Model).key", "configedit.Model).typed", "configedit.Model).apply", "tui.Theme).Paint"} {
+		if !slices.ContainsFunc(reached, func(name string) bool { return strings.HasSuffix(name, want) }) {
+			t.Errorf("the walk never reached %s; reached %q", want, reached)
+		}
+	}
+}
+
 func TestLintCatchesABadLoop(t *testing.T) {
 	dirs := []string{"testdata/badloop"}
 	if got := importFindings(t, dirs); len(got) != 2 {

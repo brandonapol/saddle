@@ -260,6 +260,11 @@ inside it.
 - **`saddle retry`**, **`saddle hold`**, **`saddle release`**: see retry
   and held, above.
 - **`saddle mode`**: turn a mode on or off, or set a budget.
+- **`saddle config`**: edit `config.toml` in a screen that lists every key
+  with its value and help; `saddle config <key> [<value>]` prints or sets
+  one, `--unset` turns it back to its default. An edit keeps the file's
+  comments and is refused when the file would not load; the engine reads
+  the saved file at its next tick.
 - **`saddle loop`**: start (`add`), list or stop a loop.
 - **`saddle logs`**: print the log of a task's newest attempt as text;
   `-f` follows it until the turn ends.
