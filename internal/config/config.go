@@ -1,6 +1,8 @@
-// Package config reads <state dir>/config.toml into one typed value. It only
-// reads: init writes Template, and settings that change at run time
-// (autopilot, automerge, pause) are rows in the settings table.
+// Package config reads <state dir>/config.toml into one typed value, and
+// edits its text line by line for `saddle config` (Set, Unset). It writes no
+// file: init writes Template, store.WriteConfig an edit, and settings that
+// change at run time (autopilot, automerge, pause) are rows in the settings
+// table.
 package config
 
 import (
@@ -209,14 +211,9 @@ func parse(text string) (Config, error) {
 	if _, ok := c.Providers[c.Orchestrator.Provider]; !ok && c.Orchestrator.Provider != "" {
 		return c, fmt.Errorf("orchestrator.provider = %q: want antigravity, claude, codex, grok or another [providers.<name>]", c.Orchestrator.Provider)
 	}
-	for key, e := range map[string][]string{ // each key's value, then the values it accepts
-		"repo.attribution": {c.Repo.Attribution, "", "none", "allowed"},
-		"merge.method":     {c.Merge.Method, "", "merge", "squash", "rebase"},
-		"forge.cli":        {c.Forge.CLI, "gh", "glab", "none"},
-		"infinite.approve": {c.Infinite.Approve, "", "owner"},
-	} {
-		if !slices.Contains(e[1:], e[0]) {
-			return c, fmt.Errorf("%s = %q: want one of %q", key, e[0], e[1:])
+	for key, v := range map[string]string{"repo.attribution": c.Repo.Attribution, "merge.method": c.Merge.Method, "forge.cli": c.Forge.CLI, "infinite.approve": c.Infinite.Approve} {
+		if want := choices[key]; v != "" && !slices.Contains(want, v) || v == "" && key == "forge.cli" {
+			return c, fmt.Errorf("%s = %q: want one of %q", key, v, want)
 		}
 	}
 	return c, nil

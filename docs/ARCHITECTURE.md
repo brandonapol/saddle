@@ -378,6 +378,12 @@ claude session prints an empty result first), and the last one decides.
 - **config.toml is read again when its mtime changes**, at the start of a
   tick. A file that does not load keeps the last good config, and the error
   is the `config_error` setting, which `status` shows.
+- **`saddle config` edits config.toml by line**: `config.Set` changes a
+  key's line, turns on its `#` example or adds it, so the file keeps its
+  comments, and refuses text that would not load. `store.WriteConfig`
+  writes it by a rename, and refuses when the file changed since it was
+  read. The editor (`internal/tui/configedit`) does no I/O in its update
+  loop: its save runs in a Cmd.
 - Each driver has contract tests on recorded streams, and a canary runs one
   real turn per signed-in CLI, because their formats change: `make canary`
   (`SADDLE_CANARY=1`). It needs signed-in CLIs and spends quota, so it does
@@ -1084,7 +1090,7 @@ autopilot on.
   cmd/saddle/            main: the build id, and the files the owner names
   internal/store/        schema, migrations, every SQL statement
   internal/core/         Transition, Plan, Route: pure, no I/O
-  internal/config/       one typed read of config.toml; reads only
+  internal/config/       one typed read of config.toml, and the line edits `saddle config` makes; no I/O but the read
   internal/engine/       observe, apply, timers, the lock
   internal/driver/       claude, codex, grok, antigravity, fake; stream normaliser
   internal/acp/          `saddle acp`: one turn's dialogue with an ACP agent
@@ -1096,7 +1102,7 @@ autopilot on.
   internal/mcp/          the MCP server, both toolsets
   internal/triage/       Jev: its key, one HTTP call, who answers a question
   internal/connect/      `saddle connect`: an agent CLI's MCP entry and skill
-  internal/tui/          the reader, the update loop, views and render caches
+  internal/tui/          the reader, the update loop, views and render caches; configedit is `saddle config`
   internal/cli/          the commands
   internal/guard/        tests only: the size budget and who may write files
   internal/soak/         tests only: the whole of v2 against the fakes

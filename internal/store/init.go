@@ -105,3 +105,31 @@ func SetAside(dir string) ([]string, error) {
 	}
 	return did, exclude(aside)
 }
+
+// WriteConfig replaces dir's config.toml with text, for `saddle config`, by
+// a rename so the engine never reads half of it. It refuses when the file no
+// longer holds old, what the editor started from ("" for no file), so an
+// edit made meanwhile is not lost.
+func WriteConfig(dir, old, text string) error {
+	path := filepath.Join(dir, "config.toml")
+	now, err := os.ReadFile(path)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if string(now) != old {
+		return fmt.Errorf("%s changed since it was read: open it again", path)
+	}
+	f, err := os.CreateTemp(dir, "config.toml.tmp*")
+	if err != nil {
+		return err
+	}
+	_, err = f.WriteString(text)
+	err = errors.Join(err, f.Chmod(0o600), f.Close())
+	if err == nil {
+		err = os.Rename(f.Name(), path)
+	}
+	if err != nil {
+		_ = os.Remove(f.Name())
+	}
+	return err
+}
