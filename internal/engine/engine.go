@@ -267,9 +267,15 @@ func (e *Engine) tick(ctx context.Context) (next time.Time, stop bool, err error
 	if e.o.Forge != nil {
 		plan = append(plan, e.forgeRead(obs), e.ticketSync(obs))
 	}
+	// The retries nothing plans any more are cleared below. Without a current
+	// read of the forge nothing about PRs is planned at all, so that is no
+	// sign a PR's action is done with: its retry, and its backoff, stay
+	// until a read says (#1083).
 	failed := map[string]bool{}
 	for _, r := range snap.Retries {
-		failed[r.Key] = true
+		if obs.Forge.At != 0 || !core.IsPRAction(r.Key) {
+			failed[r.Key] = true
+		}
 	}
 	wait := cfg.Forge.Interval
 	if len(obs.Attempts) > 0 {

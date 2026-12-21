@@ -38,6 +38,10 @@ func prBrief(plan []Action) string {
 func TestPlanKeepsPRsMoving(t *testing.T) {
 	const at = 1000 // the forge read: after every task here entered its state
 	type forge = ForgeRead
+	waiting := task(1, "ready:overlap:t2", true) // its PR went red; its fix waits for t2, which overlaps it (#1084)
+	waiting.PR, waiting.Touches = 1, []string{"a.go"}
+	merging := open(2, "queue")
+	merging.Touches = []string{"a.go"}
 	publishing := task(1, "working:publishing", true)
 	publishing.PR = 1
 	fixing := task(1, "working:ci", true)
@@ -86,6 +90,10 @@ func TestPlanKeepsPRsMoving(t *testing.T) {
 			[]ObservedTask{fixing, open(2, "checks"), open(3, "checks"), open(4, "queue")},
 			forge{At: at, PRs: []ObservedPR{pr(1, "failed", "a.go", "b.go"), pr(2, "pending", "c.go", "b.go"), pr(3, "pending", "d.go"), pr(4, "passed", "a.go")}},
 			"start_turn:t1() request_merge:t3()"},
+		{"but not one whose task has yet to start its fix: that task waits for this PR, so this PR merges (#1084)", false,
+			[]ObservedTask{waiting, merging},
+			forge{At: at, Serial: true, PRs: []ObservedPR{pr(1, "failed", "a.go"), pr(2, "passed", "a.go")}},
+			"request_merge:t2()"},
 		{"while base is red no merge and no update is asked for", false,
 			[]ObservedTask{open(1, "checks"), open(2, "queue")},
 			forge{At: at, Serial: true, BaseRed: true, PRs: []ObservedPR{pr(1, "pending"), pr(2, "passed auto behind")}}, ""},
