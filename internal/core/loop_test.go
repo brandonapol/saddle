@@ -108,7 +108,7 @@ func TestEachUntilEndsItsLoop(t *testing.T) {
 		}
 	}
 	for _, bad := range []string{"merged", "merged:", "merged:12", "merged:t0", "closed:t3", "closed:#", "main-green:now", "idle:", "time:tomorrow",
-		"time:", "green", "merged:#12 or idle"} {
+		"time:", "green", "merged:#12 or idle", "2026-12-01T10:00:00Z"} {
 		if err := CheckUntil(bad); err == nil || !strings.Contains(err.Error(), "want merged:<task|#issue>, closed:#issue, main-green, idle or time:<RFC 3339>") {
 			t.Errorf("CheckUntil(%q) = %v; want it refused, with the conditions there are", bad, err)
 		}

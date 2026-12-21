@@ -33,8 +33,10 @@ func (l Loop) Line() string {
 
 // CheckUntil says what is wrong with a loop's until: nil if nothing is.
 func CheckUntil(until string) error {
-	_, err := time.Parse(time.RFC3339, strings.TrimPrefix(until, "time:"))
-	if ok, _ := regexp.MatchString(`^(|main-green|idle|merged:(t|#)[1-9]\d*|closed:#[1-9]\d*)$`, until); !ok && err != nil {
+	// A time without "time:" would pass here, but met never ends its loop.
+	at, isTime := strings.CutPrefix(until, "time:")
+	_, err := time.Parse(time.RFC3339, at)
+	if ok, _ := regexp.MatchString(`^(|main-green|idle|merged:(t|#)[1-9]\d*|closed:#[1-9]\d*)$`, until); !ok && (!isTime || err != nil) {
 		return fmt.Errorf("until is %q: want merged:<task|#issue>, closed:#issue, main-green, idle or time:<RFC 3339>", until)
 	}
 	return nil
