@@ -588,3 +588,26 @@ func TestATurnAfterTheForgeUpdatedTheBranchStartsOnItsNewHead(t *testing.T) {
 		t.Errorf("origin has %s and the task is %s; want the fix %s pushed", p.pushed(p.wt.Branch), p.task().State, local)
 	}
 }
+
+// A merge request the forge refuses has the forge read again, and until that
+// read nothing about PRs is planned. The retry must outlive that gap: were
+// it cleared as "planned no more", the next read would ask again at once
+// with no backoff and no alert, over and over (#1083).
+func TestARefusedMergeRequestKeepsItsBackoffAcrossTheReadAfterIt(t *testing.T) {
+	set := required()
+	set.AutoMerge = false // GitHub refuses auto-merge: "Auto merge is not allowed for this repository"
+	m := newMerges(t, set, nil)
+	m.open()
+	if did := m.run(); !slices.Contains(did, "request_merge:t1() failed") {
+		t.Fatalf("did %v; want the refused merge request", did)
+	}
+	m.e.forgeChanged() // as the refused request left it: no current read
+	if _, _, err := m.e.tick(bg); err != nil {
+		t.Fatal(err)
+	}
+	m.e.wg.Wait()
+	retries := m.snap().Retries
+	if i := slices.IndexFunc(retries, func(r store.Retry) bool { return r.Key == "request_merge:t1" }); i < 0 {
+		t.Fatalf("retries = %+v; want request_merge:t1 kept while the forge is read again", retries)
+	}
+}

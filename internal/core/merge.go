@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strings"
 )
 
 // The actions that keep PRs moving. Saddle asks; the forge merges.
@@ -20,6 +21,13 @@ const (
 	DoCancelMerge  Do = "cancel_merge"  // take the request back: automerge is off, or the task is held
 	DoUpdateBranch Do = "update_branch" // have the forge bring the one PR whose turn it is up to date with base
 )
+
+// IsPRAction reports whether key is an action's key that prActions plans,
+// which it does only while the engine has a current read of the forge.
+func IsPRAction(key string) bool {
+	do, _, _ := strings.Cut(key, ":")
+	return slices.Contains([]Do{DoObservePR, DoRequestMerge, DoCancelMerge, DoUpdateBranch, DoUnlabel, DoRetryFix}, Do(do))
+}
 
 // ObservedPR is an open PR on one of saddle's branches, as the forge last
 // reported it.
@@ -86,8 +94,11 @@ func (o Observation) prActions() map[int64]Action {
 	running := func(i int) bool {
 		t, p := pairs[i].t, pairs[i].p
 		overlaps := slices.ContainsFunc(pairs[:i], func(older pair) bool {
-			if older.t.State == Blocked && older.t.Reason == "gave_up" {
-				return false // it merges when a person says so: nothing waits for that (#1072)
+			// One that merges when a person says so holds nothing (#1072), and
+			// nor does one whose task has yet to start: it may be waiting on
+			// this very PR to start, and they would wait on each other (#1084).
+			if (older.t.State == Blocked && older.t.Reason == "gave_up") || older.t.State == Ready {
+				return false
 			}
 			return slices.ContainsFunc(p.Files, func(file string) bool { return slices.Contains(older.p.Files, file) })
 		})
